@@ -18,6 +18,8 @@ import {
   splitsBalanced,
   splitsSum,
   currencySymbol,
+  isPositiveMinor,
+  whoMemberCount,
   tripSpreadPercent,
   viewRatesForTrip,
 } from './money.js';
@@ -864,20 +866,52 @@ function peopleGrid({ members, trip, selectedIds, action, testid }) {
   </div>`;
 }
 
+function memberAmountRow({ trip, member, amountMinor, action, toggleAction, testid }) {
+  const on = isPositiveMinor(amountMinor);
+  const name = toggleAction
+    ? `<button class="person-row${on ? ' is-on' : ''}" type="button" data-action="${esc(toggleAction)}" data-id="${esc(member.id)}">
+        <span class="avatar">${esc(initials(member.name))}</span>
+        <span class="grow">${nameLine(trip, member.name, member.id)}</span>
+      </button>`
+    : `<div class="person-row${on ? ' is-on' : ''}">
+        <span class="avatar">${esc(initials(member.name))}</span>
+        <span class="grow">${nameLine(trip, member.name, member.id)}</span>
+      </div>`;
+  return `<div class="person-split is-custom${on ? ' is-on' : ''}" data-member-id="${esc(member.id)}"${testid ? ` data-testid="${esc(testid)}"` : ''}>
+    ${name}
+    ${minorInput(amountMinor, action, member.id)}
+  </div>`;
+}
+
 function paidRowsHtml(trip, sheet) {
   const byId = new Map((sheet.paidShares || []).map((row) => [row.memberId, row.amountMinor]));
   return `<div class="select-list" data-testid="who-paid">
     ${trip.members
-      .map((m) => {
-        const amount = byId.get(m.id) || 0;
-        return `<div class="person-split is-custom">
-          <div class="person-row${amount ? ' is-on' : ''}">
-            <span class="avatar">${esc(initials(m.name))}</span>
-            <span class="grow">${nameLine(trip, m.name, m.id)}</span>
-          </div>
-          ${minorInput(amount, 'sheet-paid', m.id)}
-        </div>`;
-      })
+      .map((m) =>
+        memberAmountRow({
+          trip,
+          member: m,
+          amountMinor: byId.get(m.id) || 0,
+          action: 'sheet-paid',
+        }),
+      )
+      .join('')}
+  </div>`;
+}
+
+function whoPickRows(trip, sheet) {
+  const byId = new Map((sheet.splits || []).map((row) => [row.memberId, row.amountMinor]));
+  return `<div class="select-list" data-testid="who-participated">
+    ${trip.members
+      .map((m) =>
+        memberAmountRow({
+          trip,
+          member: m,
+          amountMinor: byId.get(m.id) || 0,
+          action: 'sheet-split',
+          toggleAction: 'sheet-toggle-member',
+        }),
+      )
       .join('')}
   </div>`;
 }
@@ -890,8 +924,11 @@ function expenseSheet(trip, sheet, ccyMenu) {
   const splits = sheet.splits || [];
   const diff = splitDiff(total, splits);
   const whoMode = sheet.whoMode || (sheet.forSelf ? 'self' : 'all');
-  const whoCount =
-    whoMode === 'self' ? 1 : whoMode === 'all' ? trip.members.length : (sheet.selectedIds || []).length;
+  const whoCount = whoMemberCount({
+    whoMode,
+    memberCount: trip.members.length,
+    selectedIds: sheet.selectedIds,
+  });
   const paidMode = sheet.paidMode || 'me';
   const coverCustom = Boolean(sheet.coverTouched);
   const potLeft = potLeftForSheet(trip, sheet);
@@ -962,13 +999,7 @@ function expenseSheet(trip, sheet, ccyMenu) {
     </div>
     ${
       whoMode === 'pick'
-        ? peopleGrid({
-            members: trip.members,
-            trip,
-            selectedIds: sheet.selectedIds,
-            action: 'sheet-toggle-member',
-            testid: 'who-participated',
-          })
+        ? whoPickRows(trip, sheet)
         : whoMode === 'self' && me
           ? peopleGrid({
               members: [me],
@@ -1009,14 +1040,12 @@ function expenseSheet(trip, sheet, ccyMenu) {
         ${trip.members
           .map((m) => {
             const row = (sheet.coverShares || []).find((item) => item.memberId === m.id);
-            const amount = row ? row.amountMinor : 0;
-            return `<div class="person-split is-custom">
-              <div class="person-row${amount ? ' is-on' : ''}">
-                <span class="avatar">${esc(initials(m.name))}</span>
-                <span class="grow">${nameLine(trip, m.name, m.id)}</span>
-              </div>
-              ${minorInput(amount, 'sheet-cover', m.id)}
-            </div>`;
+            return memberAmountRow({
+              trip,
+              member: m,
+              amountMinor: row ? row.amountMinor : 0,
+              action: 'sheet-cover',
+            });
           })
           .join('')}
       </div>`

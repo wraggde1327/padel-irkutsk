@@ -770,8 +770,24 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 .balance-row .muted.small { margin: 0; }
 .person-row.is-on {
   background: transparent;
-  border-bottom-color: var(--border);
-  color: var(--fg);
+  border-bottom-color: transparent;
+  color: var(--ok);
+}
+.person-split.is-custom.is-on {
+  background: var(--ok-bg);
+  border-radius: 12px;
+  margin: 0 -8px;
+  padding: 0 8px;
+}
+.person-split.is-on .person-row {
+  color: var(--ok);
+  border-bottom-color: transparent;
+}
+.person-split.is-on .split-input {
+  color: var(--ok);
+}
+.person-split.is-custom:not(.is-on) .person-row {
+  color: var(--muted);
 }
 .select-list {
   display: flex;

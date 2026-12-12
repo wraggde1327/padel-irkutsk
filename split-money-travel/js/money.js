@@ -294,3 +294,29 @@ export function scaleSplits(splits, newTotalMinor) {
   }
   return out;
 }
+
+/** Сумма считается введённой, если > 0. Пустое и 0 — нет. */
+export function isPositiveMinor(minor) {
+  return Math.round(Number(minor) || 0) > 0;
+}
+
+/** Счётчик «Участники · N»: все / выбранные / 1. */
+export function whoMemberCount({ whoMode, memberCount, selectedIds }) {
+  if (whoMode === 'self') return 1;
+  if (whoMode === 'all') return Math.max(0, Math.round(Number(memberCount) || 0));
+  return (selectedIds || []).filter(Boolean).length;
+}
+
+/**
+ * В режиме «Выбрать» сумма > 0 добавляет человека, 0/пусто снимает,
+ * но последнего выбранного не выкидываем.
+ */
+export function selectedIdsAfterAmount({ selectedIds, memberId, amountMinor, min = 1 }) {
+  const set = new Set((selectedIds || []).filter(Boolean));
+  if (isPositiveMinor(amountMinor)) {
+    if (memberId) set.add(memberId);
+    return [...set];
+  }
+  if (memberId && set.has(memberId) && set.size > Math.max(1, min)) set.delete(memberId);
+  return [...set];
+}

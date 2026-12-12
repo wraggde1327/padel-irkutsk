@@ -490,14 +490,34 @@ async function main() {
     await shot(page, 'mobile-390-expense-step2-full.png');
     await tap(page, '[data-action="sheet-who"][data-id="pick"]');
     await page.waitForSelector('[data-testid="who-participated"]');
+    await page.waitForSelector('[data-action="sheet-split"][data-id="m1"]');
     await tap(page, '[data-action="sheet-toggle-member"][data-id="m4"]');
     await page.waitForFunction(() => {
       const row = document.querySelector('[data-action="sheet-toggle-member"][data-id="m4"]');
+      const wrap = document.querySelector('[data-member-id="m4"]');
       const label = document.querySelector('[data-testid="who-for-label"]');
-      return row && !row.classList.contains('is-on') && /Участники\s*·\s*3/.test(label?.textContent || '');
+      return row && !row.classList.contains('is-on') && wrap && !wrap.classList.contains('is-on') && /Участники\s*·\s*3/.test(label?.textContent || '');
     });
     assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /Участники\s*·\s*3/);
     await shot(page, 'mobile-390-expense-not-all.png');
+    const splitM1 = page.locator('[data-action="sheet-split"][data-id="m1"]');
+    await splitM1.evaluate((el) => {
+      el.dataset.keep = '1';
+    });
+    await page.locator('[data-action="sheet-split"][data-id="m3"]').fill('');
+    await page.locator('[data-action="sheet-split"][data-id="m4"]').fill('');
+    await splitM1.tap();
+    await splitM1.fill('2400');
+    assert.equal(await splitM1.evaluate((el) => el.dataset.keep), '1', 'split input was remounted');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-id')), 'm1');
+    await page.locator('[data-action="sheet-split"][data-id="m2"]').fill('2400');
+    await page.waitForFunction(() => {
+      const label = document.querySelector('[data-testid="who-for-label"]');
+      const on = (id) => document.querySelector(`[data-member-id="${id}"]`)?.classList.contains('is-on');
+      return /Участники\s*·\s*2/.test(label?.textContent || '') && on('m1') && on('m2') && !on('m3') && !on('m4');
+    });
+    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /Участники\s*·\s*2/);
+    await shot(page, 'mobile-390-expense-pick-amounts.png');
     await tap(page, '[data-action="sheet-who"][data-id="all"]');
     await page.waitForFunction(() => !document.querySelector('[data-testid="who-participated"]'));
     await tap(page, '[data-action="sheet-account"][data-id="personal"]');
@@ -505,7 +525,14 @@ async function main() {
     assert.match(await page.locator('[data-testid="who-paid-label"]').innerText(), /Кто оплачивал/);
     await tap(page, '[data-action="sheet-paid-mode"][data-id="pick"]');
     await page.waitForSelector('[data-action="sheet-paid"][data-id="m1"]');
-    await page.fill('[data-action="sheet-paid"][data-id="m1"]', '2000');
+    const paidM1 = page.locator('[data-action="sheet-paid"][data-id="m1"]');
+    await paidM1.evaluate((el) => {
+      el.dataset.keep = '1';
+    });
+    await paidM1.fill('2000');
+    assert.equal(await paidM1.evaluate((el) => el.dataset.keep), '1', 'paid input was remounted');
+    assert.equal(await page.locator('[data-testid="who-paid"] [data-member-id="m1"]').evaluate((el) => el.classList.contains('is-on')), true);
+    assert.equal(await page.locator('[data-testid="who-paid"] [data-member-id="m2"]').evaluate((el) => el.classList.contains('is-on')), false);
     await page.waitForFunction(() => {
       const btn = document.querySelector('[data-action="expense-save"]');
       const diff = document.querySelector('[data-testid="split-diff"]');
@@ -631,7 +658,7 @@ async function main() {
     assert.equal(await page.locator('[data-testid="who-participated"]').count(), 0);
     await tap(page, '[data-action="sheet-who"][data-id="pick"]');
     await page.waitForSelector('[data-testid="who-participated"]');
-    assert.equal(await page.locator('[data-testid="who-participated"] .people-cell').count(), 4);
+    assert.equal(await page.locator('[data-testid="who-participated"] [data-action="sheet-toggle-member"]').count(), 4);
     await tap(page, '[data-action="sheet-account"][data-id="personal"]');
     await page.waitForSelector('[data-testid="who-paid"]');
     await page.waitForSelector('[data-testid="expense-review"]');
