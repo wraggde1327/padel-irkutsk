@@ -313,7 +313,7 @@ function tripHome(store, trip, summary, display) {
         ${potCard(trip, summary, display)}
         ${expensesCard(trip, summary, store.ui.expensesOpen !== false, display)}
         <div class="cta-row">
-          <button class="btn btn-primary" type="button" data-action="open-expense">${esc(ru.addExpense)}</button>
+          <button class="btn btn-soft" type="button" data-action="open-expense">${esc(ru.addExpense)}</button>
           <button class="btn btn-ghost btn-compact" type="button" data-action="open-loan">${esc(ru.toLoan)}</button>
         </div>
         ${historyHtml(trip, store.ui.historyOpenId)}

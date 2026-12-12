@@ -21,6 +21,10 @@
   --header-extra-top: 0px;
   --bar: rgba(249, 249, 249, 0.94);
   --tab-off: #8e8e93;
+  --tab-on-bg: color-mix(in srgb, var(--fg) 10%, transparent);
+  --cta: #e4e4e7;
+  --cta-fg: #18181b;
+  --dash: #d4d4d8;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
@@ -69,6 +73,10 @@ html.is-standalone {
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
     --bar: rgba(28, 28, 30, 0.94);
     --tab-off: #8e8e93;
+    --tab-on-bg: color-mix(in srgb, var(--fg) 14%, transparent);
+    --cta: #3f3f46;
+    --cta-fg: #fafafa;
+    --dash: #3f3f46;
   }
   .tick-off { border-color: #3f3f46; }
 }
@@ -111,7 +119,11 @@ body::before {
   z-index: 20;
 }
 button, input, select { font: inherit; color: inherit; }
-button { -webkit-tap-highlight-color: transparent; }
+button {
+  -webkit-appearance: none;
+  appearance: none;
+  -webkit-tap-highlight-color: transparent;
+}
 #app {
   --chrome-bottom: 0px;
   position: relative;
@@ -141,7 +153,13 @@ button { -webkit-tap-highlight-color: transparent; }
   align-items: center;
   min-height: 44px;
 }
-.top .icon-btn { width: 44px; height: 44px; }
+.top .icon-btn {
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
 #main {
   position: relative;
   overflow: visible;
@@ -279,7 +297,13 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   font-size: 15px;
 }
 .btn-primary { background: var(--primary); color: var(--primary-fg); flex: 1; }
-.btn-ghost { background: var(--bg); border-color: transparent; }
+.btn-soft {
+  background: var(--cta);
+  color: var(--cta-fg);
+  flex: 1;
+  border: 0;
+}
+.btn-ghost { background: transparent; border-color: transparent; }
 .btn-danger { background: var(--danger); color: #fff; width: 100%; min-height: 44px; font-size: 14px; }
 .btn-compact { flex: 0 0 auto; min-width: 76px; padding: 0 12px; }
 .btn-tiny {
@@ -293,19 +317,21 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 }
 .btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .icon-btn {
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 0;
   background: transparent;
+  color: var(--fg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
 }
-.icon-btn.is-ghost, .icon-btn.ghost { border-color: transparent; background: transparent; }
-.icon-btn.ghost { width: 36px; height: 36px; }
+.icon-btn .ico { width: 20px; height: 20px; }
+.icon-btn.is-ghost, .icon-btn.ghost { border: 0; background: transparent; }
+.icon-btn.ghost { width: 32px; height: 32px; }
 
 .input {
   width: 100%;
@@ -467,7 +493,14 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   display: flex;
   align-items: stretch;
   overflow: hidden;
-  border-radius: 10px;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--dash);
+}
+.op-row:last-child {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .op-main {
   flex: 1;
@@ -966,8 +999,10 @@ button.tiny-pair.money-tap { min-height: 36px; }
   gap: 1px;
   height: 49px;
   min-height: 49px;
-  padding: 6px 0 3px;
+  padding: 4px 0 3px;
+  margin: 0 4px;
   border: 0;
+  border-radius: 12px;
   background: transparent;
   color: var(--tab-off);
   font-size: 10px;
@@ -975,8 +1010,12 @@ button.tiny-pair.money-tap { min-height: 36px; }
   line-height: 1.1;
   cursor: pointer;
 }
-.tab svg { display: block; width: 26px; height: 26px; flex-shrink: 0; }
-.tab.is-on { color: var(--accent); }
+.tab svg { display: block; width: 24px; height: 24px; flex-shrink: 0; padding: 3px; border-radius: 8px; box-sizing: content-box; }
+.tab.is-on {
+  color: var(--fg);
+  font-weight: 650;
+}
+.tab.is-on svg { background: var(--tab-on-bg); }
 
 .home-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .home-item { display: flex; flex-direction: column; gap: 8px; }
