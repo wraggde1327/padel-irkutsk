@@ -122,6 +122,7 @@ export const ru = {
   resultsSpentMine: 'мои',
   resultsMine: 'Мои',
   resultsAvg: 'общие траты · {amount} на чел.',
+  resultsByCategory: 'По категориям',
   whoOwes: 'Кто кому должен',
   transfersCount: '{n} перевода',
   noTransfers: 'Все в расчёте — долгов нет.',

@@ -593,10 +593,47 @@ function resultsTab(store, trip, summary, display) {
           </div>
           ${store.ui.ratesStatus ? `<p class="muted small">${esc(store.ui.ratesStatus)}</p>` : ''}
         </section>
+        ${categorySpendCard(trip, view.byCategory || {}, summary.expenses.currency, display)}
       </div>
     </main>
     ${tabsHtml('results')}
   `;
+}
+
+function categorySpendCard(trip, byCategory, fromCode, display) {
+  const rows = CATEGORIES.map((item) => ({
+    ...item,
+    amount: byCategory[item.id] || 0,
+  }))
+    .concat(
+      Object.keys(byCategory)
+        .filter((id) => !CATEGORIES.some((item) => item.id === id))
+        .map((id) => ({ ...categoryById(id), amount: byCategory[id] || 0 })),
+    )
+    .filter((row) => row.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+  if (!rows.length) return '';
+  return `
+        <section class="card" data-testid="results-cats">
+          <h2>${esc(ru.resultsByCategory)}</h2>
+          ${rows
+            .map(
+              (row) => `
+            <div class="cat-spend-row">
+              <span class="cat-spend-ico" aria-hidden="true">${icon(row.icon, 20)}</span>
+              <span class="grow">${esc(row.label)}</span>
+              ${moneyPair({
+                amountMinor: row.amount,
+                fromCode,
+                trip,
+                display,
+                align: 'end',
+                extraClass: 'tiny-pair',
+              })}
+            </div>`,
+            )
+            .join('')}
+        </section>`;
 }
 
 function homeScreen(store) {

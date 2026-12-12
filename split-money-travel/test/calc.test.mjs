@@ -569,3 +569,37 @@ test('за себя: только мой расход, долгов нет', () 
   assert.equal(view.combined, 13000);
   assert.equal(view.perPerson, 4000);
 });
+
+test('итоги по категориям: сумма мои+связанные', () => {
+  const t = trip(
+    [
+      exp({
+        amount: 8000,
+        currency: 'RUB',
+        category: 'food',
+        splits: [
+          { memberId: 'n', amountMinor: 2000 },
+          { memberId: 'o', amountMinor: 2000 },
+          { memberId: 's', amountMinor: 2000 },
+          { memberId: 'm', amountMinor: 2000 },
+        ],
+      }),
+      exp({
+        amount: 4000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        payerId: 'n',
+        category: 'taxi',
+        splits: [{ memberId: 'n', amountMinor: 4000 }],
+      }),
+    ],
+    { fxSpreadPercent: 0, meId: 'n' },
+  );
+  const expenses = computeExpenses(t, { RUB: 1 }, 'RUB');
+  assert.equal(expenses.byCategory.food, 8000);
+  assert.equal(expenses.byCategory.taxi, 4000);
+  const view = spendForViewer(t, expenses);
+  assert.equal(view.byCategory.food, 4000);
+  assert.equal(view.byCategory.taxi, 4000);
+  assert.equal(view.byCategory.housing, undefined);
+});

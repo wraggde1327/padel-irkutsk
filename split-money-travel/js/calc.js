@@ -174,21 +174,28 @@ export function computeExpenses(trip, rubPerUnit, displayCurrency) {
   const members = memberIdsOf(trip);
   const consumed = emptyLedger(members);
   const consumedShared = emptyLedger(members);
+  const byCategory = {};
+  const consumedByCategory = {};
+  for (const id of members) consumedByCategory[id] = {};
   let total = 0;
   let selfTotal = 0;
   for (const op of trip.operations || []) {
     if (op.type !== OP.EXPENSE) continue;
     const amount = opAmountIn(op, currency, rubPerUnit);
+    const cat = op.category || 'other';
     total += amount;
+    add(byCategory, cat, amount);
     const self = expenseIsForSelf(op);
     if (self) selfTotal += amount;
     for (const row of op.splits || []) {
       const part = splitAmountIn(row, op, currency, rubPerUnit);
       add(consumed, row.memberId, part);
+      if (!consumedByCategory[row.memberId]) consumedByCategory[row.memberId] = {};
+      add(consumedByCategory[row.memberId], cat, part);
       if (!self) add(consumedShared, row.memberId, part);
     }
   }
-  return { total, selfTotal, sharedTotal: total - selfTotal, consumed, consumedShared, currency };
+  return { total, selfTotal, sharedTotal: total - selfTotal, consumed, consumedShared, byCategory, consumedByCategory, currency };
 }
 
 /** Итоги для «я» и связанных: сумма, мои, по связи, общие на человека. */
@@ -205,7 +212,13 @@ export function spendForViewer(trip, expenses) {
   const combined = groupIds.reduce((sum, id) => sum + (consumed[id] || 0), 0);
   const sharedCombined = groupIds.reduce((sum, id) => sum + (shared[id] || 0), 0);
   const perPerson = Math.round(sharedCombined / Math.max(1, groupIds.length));
-  return { meId, linkedIds, combined, mine, linked, perPerson, groupSize: groupIds.length };
+  const byCategory = {};
+  for (const id of groupIds) {
+    for (const [cat, amount] of Object.entries(expenses?.consumedByCategory?.[id] || {})) {
+      add(byCategory, cat, amount);
+    }
+  }
+  return { meId, linkedIds, combined, mine, linked, perPerson, groupSize: groupIds.length, byCategory };
 }
 
 /**

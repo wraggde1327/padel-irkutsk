@@ -438,6 +438,8 @@ async function main() {
     await page.waitForSelector('[data-testid="ccy-menu"]');
     await page.waitForSelector('[data-testid="results-mine"]');
     await page.waitForSelector('[data-testid="results-linked"]');
+    await page.waitForSelector('[data-testid="results-cats"]');
+    assert.ok(await page.locator('.cat-spend-row').count());
     assert.equal(await page.locator('.debt-names').count(), 0);
     await page.click('[data-testid="ccy-menu"] [data-action="cycle-or-pick-ccy"]');
     await page.waitForFunction(() => {

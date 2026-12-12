@@ -962,6 +962,31 @@ button.tiny-pair.money-tap { min-height: 36px; }
 }
 .debt-pair .money-main { font-size: 15px; font-weight: 700; }
 .debt-pair .money-sub { font-size: 11px; }
+.cat-spend-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.cat-spend-row:last-child { border-bottom: 0; }
+.cat-spend-ico {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--fg);
+}
+.cat-spend-ico svg { display: block; }
+.cat-spend-row .grow {
+  font-size: 15px;
+  font-weight: 650;
+}
 .results-sub {
   display: flex;
   justify-content: space-between;
