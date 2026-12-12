@@ -33,7 +33,13 @@ import {
 } from './money.js';
 import { loadRates } from './currency.js';
 import { ru, t } from './i18n.js';
-import { appFrameHeight, keyboardInset, shouldBlockOverscroll } from './viewport.js';
+import {
+  appFrameHeight,
+  keyboardAccessoryInset,
+  keyboardInset,
+  scrollDeltaToReveal,
+  shouldBlockOverscroll,
+} from './viewport.js';
 
 const root = document.getElementById('app');
 const fileInput = document.getElementById('import-file');
@@ -44,9 +50,10 @@ let lastSheetKey = '';
 let chromeObserver = null;
 let pendingImport = null;
 let ccyHold = null;
-let revealTimer = 0;
+let revealTimers = [];
 let frozenPageScroll = 0;
 let sheetTouchY = 0;
+let restVisualHeight = 0;
 
 function routeKey() {
   return `${store.ui.screen}|${store.ui.activeId}|${store.ui.tab || ''}`;
@@ -95,7 +102,12 @@ function syncViewportChrome() {
   const vv = window.visualViewport;
   const innerHeight = window.innerHeight || 0;
   const visHeight = vv ? vv.height : innerHeight;
-  const kb = keyboardInset(innerHeight, vv);
+  const offsetTop = vv ? vv.offsetTop : 0;
+  if (visHeight >= restVisualHeight - 24) {
+    restVisualHeight = Math.max(restVisualHeight, visHeight, innerHeight);
+  }
+  const kb = keyboardInset(innerHeight, vv ? { height: visHeight, offsetTop } : null, restVisualHeight);
+  const accessory = keyboardAccessoryInset(kb);
   const appH = appFrameHeight({
     overlayOpen: overlayOpen() || document.documentElement.classList.contains('is-sheet-open'),
     innerHeight,
@@ -103,9 +115,11 @@ function syncViewportChrome() {
   });
   const tabs = root.querySelector('.tabs');
   const botH = tabs ? Math.round(tabs.getBoundingClientRect().height) : 0;
+  document.documentElement.classList.toggle('is-keyboard', kb >= 80);
   document.documentElement.style.setProperty('--kb-inset', `${kb}px`);
+  document.documentElement.style.setProperty('--kb-accessory', `${accessory}px`);
   document.documentElement.style.setProperty('--vv-height', `${Math.round(visHeight)}px`);
-  document.documentElement.style.setProperty('--vv-offset', `${Math.round(vv?.offsetTop || 0)}px`);
+  document.documentElement.style.setProperty('--vv-offset', `${Math.round(offsetTop)}px`);
   document.documentElement.style.setProperty('--app-height', `${appH}px`);
   root.style.setProperty('--chrome-bottom', `${botH}px`);
 }
@@ -119,31 +133,50 @@ function watchChromeInsets() {
   if (tabs) chromeObserver.observe(tabs);
 }
 
+function focusedFieldBox(el) {
+  const wrap = el.closest('label.field, .field, .person-split, .amount-field') || el;
+  return wrap.getBoundingClientRect();
+}
+
 function revealFocusedField() {
   const el = document.activeElement;
   if (!el || !el.matches?.('input, textarea, select')) return;
   const sheet = el.closest('.picker-sheet');
   const scroller = el.closest('.sheet-scroll') || sheet || document.getElementById('page-scroll');
-  const vv = window.visualViewport;
-  const viewTop = vv ? vv.offsetTop : 0;
-  const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-  const elRect = el.getBoundingClientRect();
-  const box = scroller ? scroller.getBoundingClientRect() : { top: viewTop, bottom: viewBottom };
-  const top = Math.max(box.top, viewTop) + 12;
-  const bottom = Math.min(box.bottom, viewBottom) - 12;
   if (!scroller) {
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     return;
   }
-  if (elRect.bottom > bottom) scroller.scrollTop += elRect.bottom - bottom + 28;
-  else if (elRect.top < top) scroller.scrollTop -= top - elRect.top + 12;
+  const vv = window.visualViewport;
+  const viewTop = vv ? vv.offsetTop : 0;
+  const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  const accessory =
+    Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-accessory')) || 0;
+  const footer = sheet?.querySelector('.sheet-footer');
+  const footerTop = footer ? footer.getBoundingClientRect().top : viewBottom;
+  const field = focusedFieldBox(el);
+  const box = scroller.getBoundingClientRect();
+  const delta = scrollDeltaToReveal({
+    fieldTop: field.top,
+    fieldBottom: field.bottom,
+    scrollerTop: box.top,
+    scrollerBottom: Math.min(box.bottom, footerTop),
+    viewTop,
+    viewBottom: viewBottom - accessory,
+    padTop: 16,
+    padBottom: 28,
+  });
+  if (delta) scroller.scrollTop += delta;
 }
 
 function scheduleRevealFocusedField() {
-  window.clearTimeout(revealTimer);
-  revealTimer = window.setTimeout(() => {
-    requestAnimationFrame(revealFocusedField);
-  }, 50);
+  revealTimers.forEach((id) => window.clearTimeout(id));
+  revealTimers = [0, 160, 320].map((ms) =>
+    window.setTimeout(() => {
+      syncViewportChrome();
+      requestAnimationFrame(revealFocusedField);
+    }, ms),
+  );
 }
 
 function sheetScrollerFromEvent(target) {

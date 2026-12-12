@@ -26,8 +26,10 @@
   --cta-fg: #18181b;
   --dash: #d4d4d8;
   --kb-inset: 0px;
+  --kb-accessory: 0px;
   --app-height: 100dvh;
   --vv-height: 100dvh;
+  --vv-offset: 0px;
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
@@ -1331,10 +1333,11 @@ html.is-sheet-open .tabs {
 }
 .picker-backdrop {
   position: fixed;
-  top: 0;
+  top: var(--vv-offset, 0px);
   left: 0;
   right: 0;
-  bottom: var(--kb-inset, 0px);
+  height: var(--vv-height, 100dvh);
+  bottom: auto;
   z-index: 40;
   display: flex;
   align-items: flex-end;
@@ -1342,8 +1345,8 @@ html.is-sheet-open .tabs {
   background: rgb(0 0 0 / 0.45);
   overscroll-behavior: none;
   touch-action: pan-y;
-  padding-bottom: 12px;
-  transition: bottom 0.18s ease;
+  padding-bottom: calc(12px + var(--kb-accessory, 0px));
+  transition: height 0.18s ease, top 0.18s ease, padding-bottom 0.18s ease;
 }
 .picker-backdrop.is-expense-sheet {
   padding-top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px)));
@@ -1361,7 +1364,8 @@ html.is-sheet-open .tabs {
   background: var(--card);
   border-radius: 20px 20px 16px 16px;
   padding: 14px 16px calc(32px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
-  scroll-padding-bottom: 72px;
+  scroll-padding-top: 12px;
+  scroll-padding-bottom: 96px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1384,7 +1388,20 @@ html.is-sheet-open .tabs {
   flex-direction: column;
   gap: 8px;
   padding-bottom: 4px;
-  scroll-padding-bottom: 72px;
+  scroll-padding-top: 12px;
+  scroll-padding-bottom: 96px;
+}
+html.is-keyboard .picker-sheet {
+  padding-bottom: 12px;
+}
+html.is-keyboard .sheet-scroll {
+  padding-bottom: 48px;
+}
+.picker-sheet input,
+.picker-sheet textarea,
+.picker-sheet select {
+  scroll-margin-top: 16px;
+  scroll-margin-bottom: 48px;
 }
 .sheet-footer {
   flex: 0 0 auto;
