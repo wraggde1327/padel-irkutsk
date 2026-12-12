@@ -244,6 +244,56 @@ async function seedDemo(page) {
   await page.waitForSelector('[data-testid="pot-card"]');
 }
 
+async function pageScroll(page) {
+  return page.evaluate(() => {
+    const el = document.getElementById('page-scroll');
+    return {
+      top: el ? el.scrollTop : window.scrollY,
+      max: el ? Math.max(0, el.scrollHeight - el.clientHeight) : 0,
+      win: window.scrollY,
+    };
+  });
+}
+
+async function setPageScroll(page, top) {
+  return page.evaluate((value) => {
+    const el = document.getElementById('page-scroll');
+    if (el) el.scrollTop = value;
+    else window.scrollTo(0, value);
+    return el ? el.scrollTop : window.scrollY;
+  }, top);
+}
+
+async function makePageScrollable(page) {
+  let info = await pageScroll(page);
+  if (info.max > 140) return info;
+  await page.evaluate(() => {
+    const api = window.splitMoneyTravel;
+    const st = api.getState();
+    const trip = st.trips[0];
+    if (!trip) return;
+    const extra = [];
+    for (let i = 0; i < 12; i += 1) {
+      extra.push({
+        id: `scroll-op-${i}`,
+        type: 'expense',
+        amountMinor: 11000 + i,
+        currency: 'THB',
+        account: 'shared',
+        category: 'food',
+        description: `Прокрутка ${i + 1}`,
+        splits: trip.members.map((m) => ({ memberId: m.id, amountMinor: 0 })),
+        createdAt: `2026-12-12T18:0${i}:00Z`,
+      });
+    }
+    trip.operations = [...trip.operations, ...extra];
+    api.setState(st);
+  });
+  await page.waitForSelector('[data-testid="page-scroll"]');
+  info = await pageScroll(page);
+  return info;
+}
+
 async function main() {
   mkdirSync(screenshotDir, { recursive: true });
   mkdirSync(artifactsDir, { recursive: true });
@@ -292,7 +342,10 @@ async function main() {
     await page.click('[data-action="open-expense"]');
     await page.waitForSelector('#sheet-amount');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'sheet-amount');
+    const sheetPad = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom));
+    assert.ok(sheetPad >= 32, `expense sheet padding-bottom ${sheetPad}`);
     await shot(page, 'mobile-390-expense-amount.png');
+    await shot(page, 'mobile-390-expense-sheet-padding.png');
     await page.fill('#sheet-amount', '4800');
     await page.click('[data-action="sheet-category"][data-id="food"]');
     await page.fill('#sheet-desc', 'Ужин на пляже');
@@ -342,6 +395,44 @@ async function main() {
     await page.waitForSelector('.picker-sheet', { state: 'detached' });
 
     await seedDemo(page);
+    await page.waitForSelector('[data-testid="page-scroll"]');
+    const scrollInfo = await makePageScrollable(page);
+    assert.ok(scrollInfo.max > 80, `home should scroll: ${JSON.stringify(scrollInfo)}`);
+    const scrolledTo = Math.min(Math.max(180, Math.round(scrollInfo.max * 0.6)), scrollInfo.max);
+    const beforeClick = await setPageScroll(page, scrolledTo);
+    assert.ok(beforeClick > 40, `could not scroll home, top=${beforeClick}`);
+    await page.click('.op-row:has-text("Ужин на пляже") .op-main');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const afterOp = await pageScroll(page);
+    assert.ok(Math.abs(afterOp.top - beforeClick) < 80, `history click reset scroll ${beforeClick} -> ${afterOp.top}`);
+    assert.equal(afterOp.win, 0);
+    await page.click('[data-action="toggle-expenses"]');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const afterExp = await pageScroll(page);
+    assert.ok(afterExp.top > 24, `expenses toggle reset scroll to ${afterExp.top}`);
+    await page.click('[data-action="toggle-expenses"]');
+    await page.click('[data-tab="home"]');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const afterSameTab = await pageScroll(page);
+    assert.ok(afterSameTab.top > 24, `same-tab click reset scroll to ${afterSameTab.top}`);
+    await setPageScroll(page, beforeClick);
+    const dinnerRow = page.locator('.op-row:has-text("Ужин на пляже")');
+    if (!(await dinnerRow.evaluate((el) => el.classList.contains('is-open')))) {
+      await dinnerRow.locator('.op-main').click({ force: true });
+      await page.waitForSelector('.op-row.is-open [data-action="edit-op"]');
+      await setPageScroll(page, beforeClick);
+    }
+    await dinnerRow.locator('[data-action="edit-op"]').click({ force: true });
+    await page.waitForSelector('[data-testid="picker-sheet"]');
+    const whileSheet = await pageScroll(page);
+    assert.ok(whileSheet.top > 24, `opening expense sheet reset scroll to ${whileSheet.top}`);
+    await page.click('.picker-sheet [data-action="close-sheet"]');
+    await page.waitForSelector('[data-testid="picker-sheet"]', { state: 'detached' });
+    const afterSheet = await pageScroll(page);
+    assert.ok(afterSheet.top > 24, `closing expense sheet reset scroll to ${afterSheet.top}`);
+    if (await dinnerRow.evaluate((el) => el.classList.contains('is-open'))) {
+      await dinnerRow.locator('.op-main').click({ force: true });
+    }
     assert.ok(await page.locator('.op-amt.is-minus').count());
     assert.ok(await page.locator('.op-amt.is-loan').count());
     assert.ok(await page.locator('.op-row:has-text("Снорклинг") .op-amt .money-sub').count());
@@ -452,8 +543,14 @@ async function main() {
     assert.equal(await page.locator('.contrib').count(), 0);
     assert.equal(await page.locator('[data-testid="members-card"]').count(), 0);
     await shot(page, 'mobile-390-accounts-balances.png');
+    const accBefore = await pageScroll(page);
+    const accTop = accBefore.max > 40 ? await setPageScroll(page, Math.min(140, accBefore.max)) : accBefore.top;
     await page.click('[data-action="toggle-members"]');
     await page.waitForSelector('.member-row');
+    if (accTop > 24) {
+      const accAfter = await pageScroll(page);
+      assert.ok(accAfter.top > 10, `accounts members toggle reset scroll ${accTop} -> ${accAfter.top}`);
+    }
     assert.ok(await page.locator('.pair-tag, .badge').count());
     await shot(page, 'mobile-390-accounts.png');
     await page.waitForSelector('[data-action="open-settle"]');
@@ -488,12 +585,18 @@ async function main() {
       return el && /฿/.test(el.textContent || '');
     });
     await shot(page, 'mobile-390-results.png');
+    const resBefore = await pageScroll(page);
+    const resTop = resBefore.max > 40 ? await setPageScroll(page, Math.min(160, resBefore.max)) : resBefore.top;
     await page.click('[data-testid="cats-mine-toggle"]');
     await page.waitForFunction(() => {
       const rows = [...document.querySelectorAll('.cat-spend-row')];
       return rows.length && !rows.some((el) => /Развлечения/.test(el.textContent || ''));
     });
     assert.ok(await page.locator('.cat-spend-row:has-text("Жильё")').count());
+    if (resTop > 24) {
+      const resAfter = await pageScroll(page);
+      assert.ok(resAfter.top > 10, `results filter reset scroll ${resTop} -> ${resAfter.top}`);
+    }
 
     await page.click('[data-tab="home"]');
     await page.click('text=Ужин на пляже');

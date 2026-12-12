@@ -381,7 +381,6 @@ function tripHome(store, trip, summary, display) {
         ${historyHtml(trip, store.ui.historyOpenId, display)}
       </div>
     </main>
-    ${tabsHtml('home')}
   `;
 }
 
@@ -544,7 +543,6 @@ function accountsTab(store, trip, summary, display) {
         }
       </div>
     </main>
-    ${tabsHtml('accounts')}
   `;
 }
 
@@ -614,7 +612,6 @@ function resultsTab(store, trip, summary, display) {
         ${categorySpendCard(trip, summary.expenses, view, display, catsMine)}
       </div>
     </main>
-    ${tabsHtml('results')}
   `;
 }
 
@@ -1272,7 +1269,7 @@ function ratesSheet(trip) {
 
 function overlay(inner, extraClass = '') {
   return `<div class="picker-backdrop ${extraClass}" data-action="backdrop">
-    <div class="picker-sheet" role="dialog" aria-modal="true">${inner}</div>
+    <div class="picker-sheet" role="dialog" aria-modal="true" data-testid="picker-sheet">${inner}</div>
   </div>`;
 }
 
@@ -1303,5 +1300,6 @@ export function renderApp(root, store) {
   } else if (store.ui.sheet && store.ui.sheet.type === 'confirm') {
     extra += overlay(simpleOpSheet({ members: [] }, store.ui.sheet));
   }
-  root.innerHTML = body + extra;
+  const tabNav = store.ui.screen === 'trip' && trip ? tabsHtml(store.ui.tab || 'home') : '';
+  root.innerHTML = `<div id="page-scroll" data-testid="page-scroll">${body}</div>${tabNav}${extra}`;
 }
