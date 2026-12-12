@@ -1,4 +1,4 @@
-import { convertMinor, splitEvenly, splitsSum } from './money.js';
+import { convertMinor, scaleSplits, splitEvenly, splitsSum } from './money.js';
 
 export const OP = {
   EXPENSE: 'expense',
@@ -39,18 +39,42 @@ export function splitAmountIn(split, op, toCurrency, rubPerUnit) {
   return convertMinor(split.amountMinor, op.currency, toCurrency, rubPerUnit);
 }
 
-/** Кто заплатил из кармана. Несколько человек делят оплату поровну. */
+function shareRows(list) {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((row) => row && typeof row.memberId === 'string' && row.memberId)
+    .map((row) => ({ memberId: row.memberId, amountMinor: Math.round(Number(row.amountMinor) || 0) }));
+}
+
+/** Кто заплатил из кармана. Несколько человек делят оплату поровну, если нет paidShares. */
 export function expensePayerIds(op) {
   const ids = [];
   const push = (id) => {
     if (id && !ids.includes(id)) ids.push(id);
   };
+  for (const row of shareRows(op?.paidShares)) {
+    if (row.amountMinor) push(row.memberId);
+  }
+  if (ids.length) return ids;
   if (Array.isArray(op?.payerIds) && op.payerIds.length) {
     op.payerIds.forEach(push);
   } else {
     push(op?.payerId);
   }
   return ids;
+}
+
+/** Кто сколько внёс из своих. Ноль допустим — человек всё равно в расходе. */
+export function expensePaidShares(op) {
+  const explicit = shareRows(op?.paidShares);
+  if (explicit.length) return explicit;
+  const ids = expensePayerIds(op);
+  return splitEvenly(Math.round(Number(op?.amountMinor) || 0), ids);
+}
+
+/** Доплата из своих, если кассы не хватило. */
+export function expenseCoverShares(op) {
+  return shareRows(op?.coverShares);
 }
 
 export function computePot(trip, rubPerUnit, baseCurrency) {
@@ -70,7 +94,14 @@ export function computePot(trip, rubPerUnit, baseCurrency) {
       for (const row of parts) add(contributions, row.memberId, row.amountMinor);
     }
     if (op.type === OP.EXPENSE && op.account === ACCOUNT.SHARED) {
-      spent += opAmountIn(op, base, rubPerUnit);
+      const total = opAmountIn(op, base, rubPerUnit);
+      const cover = splitsSum(
+        expenseCoverShares(op).map((row) => ({
+          memberId: row.memberId,
+          amountMinor: convertMinor(row.amountMinor, op.currency, base, rubPerUnit),
+        })),
+      );
+      spent += Math.max(0, total - cover);
     }
   }
   const remaining = deposited - spent;
@@ -97,9 +128,9 @@ export function computeExpenses(trip, rubPerUnit, displayCurrency) {
  * Личный нетто-баланс в базовой валюте: плюс = ему должны, минус = он должен.
  *
  * Правила:
- * - личная оплата: paid − consumed (как Splitwise);
- * - оплата с общака за всех поровну → 0;
- * - оплата с общака не поровну / не за всех → относительно равной доли трат из общака;
+ * - личная оплата: paid − consumed; внёс 0, но был — всё равно доля (минус);
+ * - оплата с кассы: личных долгов нет, кто не ходил в расчёт не входит;
+ * - кассы не хватило: доплата из своих даёт Splitwise только на недостачу;
  * - долг A у B: A− B+;
  * - возврат A→B уменьшает долг A.
  */
@@ -128,16 +159,36 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
       for (const row of splitBase) add(consumedAll, row.memberId, row.amountMinor);
 
       if (op.account === ACCOUNT.PERSONAL) {
-        const payers = expensePayerIds(op);
-        const paidShares = splitEvenly(total, payers.length ? payers : []);
+        const paidShares = expensePaidShares(op).map((row) => ({
+          memberId: row.memberId,
+          amountMinor: convertMinor(row.amountMinor, op.currency, base, rubPerUnit),
+        }));
+        const paidSum = splitsSum(paidShares);
+        const paidDrift = total - paidSum;
+        if (paidDrift && paidShares.length) paidShares[0].amountMinor += paidDrift;
         for (const row of paidShares) {
           add(paidPersonal, row.memberId, row.amountMinor);
           add(balances, row.memberId, row.amountMinor);
         }
         for (const row of splitBase) add(balances, row.memberId, -row.amountMinor);
       } else {
-        potSpent += total;
-        for (const row of splitBase) add(consumedFromPot, row.memberId, row.amountMinor);
+        const covers = expenseCoverShares(op).map((row) => ({
+          memberId: row.memberId,
+          amountMinor: convertMinor(row.amountMinor, op.currency, base, rubPerUnit),
+        }));
+        const coverSum = splitsSum(covers);
+        const fromPot = Math.max(0, total - coverSum);
+        potSpent += fromPot;
+        const potSplits = fromPot === total ? splitBase : scaleSplits(splitBase, fromPot);
+        for (const row of potSplits) add(consumedFromPot, row.memberId, row.amountMinor);
+        if (coverSum > 0) {
+          const shortSplits = scaleSplits(splitBase, coverSum);
+          for (const row of covers) {
+            add(paidPersonal, row.memberId, row.amountMinor);
+            add(balances, row.memberId, row.amountMinor);
+          }
+          for (const row of shortSplits) add(balances, row.memberId, -row.amountMinor);
+        }
       }
     } else if (op.type === OP.LOAN) {
       const amount = opAmountIn(op, base, rubPerUnit);
@@ -150,18 +201,34 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
     }
   }
 
-  if (potSpent !== 0 && members.length) {
-    const equal = splitEvenly(potSpent, members);
-    const equalMap = Object.fromEntries(equal.map((row) => [row.memberId, row.amountMinor]));
-    for (const id of members) {
-      const share = equalMap[id] || 0;
-      const used = consumedFromPot[id] || 0;
-      add(balances, id, share - used);
-    }
-  }
-
   settleRounding(balances);
   return { balances, paidPersonal, consumedAll, consumedFromPot, potSpent, currency: base };
+}
+
+/** Сверка одного расхода в валюте операции: внёс, доля, плюс/минус. */
+export function previewExpense(op, memberIds) {
+  const ids = Array.isArray(memberIds) ? memberIds : [];
+  const paid = emptyLedger(ids);
+  const consumed = emptyLedger(ids);
+  const deltas = emptyLedger(ids);
+  const total = Math.round(Number(op?.amountMinor) || 0);
+  for (const row of shareRows(op?.splits)) add(consumed, row.memberId, row.amountMinor);
+  let fromPot = 0;
+  let coverSum = 0;
+  if (op?.account === ACCOUNT.PERSONAL) {
+    for (const row of expensePaidShares(op)) add(paid, row.memberId, row.amountMinor);
+    for (const id of ids) deltas[id] = (paid[id] || 0) - (consumed[id] || 0);
+  } else {
+    const covers = expenseCoverShares(op);
+    coverSum = splitsSum(covers);
+    fromPot = Math.max(0, total - coverSum);
+    for (const row of covers) add(paid, row.memberId, row.amountMinor);
+    if (coverSum > 0) {
+      const shortSplits = scaleSplits(shareRows(op?.splits), coverSum);
+      for (const id of ids) deltas[id] = (paid[id] || 0) - (shortSplits.find((row) => row.memberId === id)?.amountMinor || 0);
+    }
+  }
+  return { paid, consumed, deltas, fromPot, coverSum, total };
 }
 
 function settleRounding(balances) {

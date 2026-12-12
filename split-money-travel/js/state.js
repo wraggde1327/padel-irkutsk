@@ -40,6 +40,7 @@ export function emptyTrip() {
     baseCurrency: 'RUB',
     localCurrency: 'THB',
     members: [],
+    meId: null,
     links: [],
     operations: [],
     rates: defaultRates(),
@@ -100,6 +101,16 @@ export function normalizeOp(raw, fallbackId) {
         ? [raw.payerId]
         : [],
     splits,
+    paidShares: Array.isArray(raw?.paidShares)
+      ? raw.paidShares
+          .filter((row) => row && typeof row.memberId === 'string' && row.memberId)
+          .map((row) => ({ memberId: row.memberId, amountMinor: Math.round(Number(row.amountMinor) || 0) }))
+      : [],
+    coverShares: Array.isArray(raw?.coverShares)
+      ? raw.coverShares
+          .filter((row) => row && typeof row.memberId === 'string' && row.memberId)
+          .map((row) => ({ memberId: row.memberId, amountMinor: Math.round(Number(row.amountMinor) || 0) }))
+      : [],
     contributorIds: Array.isArray(raw?.contributorIds) ? raw.contributorIds.filter((id) => typeof id === 'string') : [],
     fromId: typeof raw?.fromId === 'string' ? raw.fromId : null,
     toId: typeof raw?.toId === 'string' ? raw.toId : null,
@@ -141,6 +152,7 @@ export function normalizeTrip(raw, fallbackId = 'trip1') {
     baseCurrency: typeof raw?.baseCurrency === 'string' ? raw.baseCurrency : 'RUB',
     localCurrency: typeof raw?.localCurrency === 'string' ? raw.localCurrency : 'THB',
     members,
+    meId: typeof raw?.meId === 'string' && members.some((m) => m.id === raw.meId) ? raw.meId : members[0]?.id || null,
     links,
     operations,
     rates: {
@@ -244,6 +256,7 @@ export function newTrip(store, fields = {}, now = new Date()) {
     baseCurrency: fields.baseCurrency || 'RUB',
     localCurrency: fields.localCurrency || 'THB',
     members: Array.isArray(fields.members) ? fields.members : [],
+    meId: typeof fields.meId === 'string' ? fields.meId : null,
     rates: fields.rates || defaultRates(now),
     createdAt: nowIso(now),
     updatedAt: nowIso(now),
@@ -254,6 +267,7 @@ export function newTrip(store, fields = {}, now = new Date()) {
       return found ? Math.max(n, Number(found[1])) : n;
     }, 0);
     trip.nextMemberNum = Math.max(trip.nextMemberNum, max + 1);
+    if (!trip.meId || !trip.members.some((m) => m.id === trip.meId)) trip.meId = trip.members[0].id;
   }
   store.trips.push(trip);
   return trip;
@@ -347,6 +361,8 @@ export function memberUsed(trip, memberId) {
     if (op.payerId === memberId || (op.payerIds || []).includes(memberId) || op.fromId === memberId || op.toId === memberId) return true;
     if ((op.contributorIds || []).includes(memberId)) return true;
     if ((op.splits || []).some((row) => row.memberId === memberId)) return true;
+    if ((op.paidShares || []).some((row) => row.memberId === memberId)) return true;
+    if ((op.coverShares || []).some((row) => row.memberId === memberId)) return true;
     return false;
   })) return true;
   return false;

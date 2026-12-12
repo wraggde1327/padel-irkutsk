@@ -43,6 +43,7 @@ function demoStore() {
         endDate: '2026-12-18',
         baseCurrency: 'RUB',
         localCurrency: 'THB',
+        meId: 'm1',
         members,
         links: [{ id: 'l1', kind: 'couple', memberIds: ['m1', 'm2'] }],
         nextMemberNum: 5,
@@ -325,7 +326,7 @@ async function main() {
     await page.click('[data-action="expense-next"]');
     await page.click('[data-action="sheet-account"][data-id="personal"]');
     await page.waitForSelector('[data-testid="who-paid"]');
-    await page.click('[data-action="sheet-toggle-payer"][data-id="m1"]');
+    await page.waitForSelector('[data-testid="expense-review"]');
     await shot(page, 'mobile-390-expense-who-paid.png');
     await page.click('[data-action="sheet-account"][data-id="shared"]');
     await page.click('[data-action="sheet-split-mode"][data-id="custom"]');

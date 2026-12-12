@@ -8,6 +8,7 @@ import {
   splitDiff,
   splitEvenly,
   splitsBalanced,
+  scaleSplits,
   splitsForMembers,
   splitsSum,
   toMinor,
@@ -70,6 +71,20 @@ test('splitDiff leftover and overflow', () => {
   assert.equal(splitDiff(1000, [{ amountMinor: 400 }, { amountMinor: 400 }]), 200);
   assert.equal(splitDiff(1000, [{ amountMinor: 600 }, { amountMinor: 500 }]), -100);
   assert.equal(splitDiff(1000, [{ amountMinor: 500 }, { amountMinor: 500 }]), 0);
+});
+
+test('scaleSplits keeps proportions and total', () => {
+  const out = scaleSplits(
+    [
+      { memberId: 'a', amountMinor: 3000 },
+      { memberId: 'b', amountMinor: 3000 },
+      { memberId: 'c', amountMinor: 3000 },
+      { memberId: 'd', amountMinor: 3000 },
+    ],
+    4000,
+  );
+  assert.equal(splitsSum(out), 4000);
+  assert.ok(out.every((row) => row.amountMinor === 1000));
 });
 
 test('Поровну restores equal shares', () => {

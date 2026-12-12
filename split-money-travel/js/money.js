@@ -178,3 +178,35 @@ export function equalizeSelected(totalMinor, memberIds) {
   const splits = splitEvenly(totalMinor, memberIds);
   return { splits, diff: 0 };
 }
+
+/** Пропорционально перенести доли на новую сумму (остаток — крупнейшим дробям). */
+export function scaleSplits(splits, newTotalMinor) {
+  const rows = (splits || []).filter((row) => row && row.memberId);
+  const total = Math.round(Number(newTotalMinor) || 0);
+  if (!rows.length) return [];
+  const old = splitsSum(rows);
+  if (!old) return splitEvenly(total, rows.map((row) => row.memberId));
+  const exact = rows.map((row) => ({
+    memberId: row.memberId,
+    exact: (Math.round(Number(row.amountMinor) || 0) / old) * total,
+  }));
+  const out = exact.map((row) => ({
+    memberId: row.memberId,
+    amountMinor: Math.floor(row.exact),
+  }));
+  let rem = total - out.reduce((sum, row) => sum + row.amountMinor, 0);
+  const order = exact
+    .map((row, i) => ({ i, frac: row.exact - Math.floor(row.exact) }))
+    .sort((a, b) => b.frac - a.frac);
+  for (const item of order) {
+    if (rem === 0) break;
+    if (rem > 0) {
+      out[item.i].amountMinor += 1;
+      rem -= 1;
+    } else {
+      out[item.i].amountMinor -= 1;
+      rem += 1;
+    }
+  }
+  return out;
+}

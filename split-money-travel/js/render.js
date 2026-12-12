@@ -1,4 +1,4 @@
-import { computeTrip, expensePayerIds } from './calc.js';
+import { ACCOUNT, computeTrip, expensePayerIds, previewExpense } from './calc.js';
 import { CATEGORIES, categoryById, ru, t } from './i18n.js';
 import {
   convertMinor,
@@ -9,6 +9,7 @@ import {
   QUICK_CURRENCIES,
   splitDiff,
   splitsBalanced,
+  splitsSum,
   currencySymbol,
 } from './money.js';
 import {
@@ -328,7 +329,7 @@ function memberRows(trip) {
             <button class="member-row" type="button" data-action="edit-member" data-id="${esc(p.id)}">
               <span class="avatar">${esc(initials(p.name))}</span>
               <span class="grow">
-                <strong>${esc(p.name)}</strong>
+                ${nameLine(trip, p.name, p.id)}
               </span>
               <span class="badge subtle">${esc(kind)}</span>
             </button>`,
@@ -341,7 +342,7 @@ function memberRows(trip) {
       blocks.push(`
         <button class="member-row" type="button" data-action="edit-member" data-id="${esc(member.id)}">
           <span class="avatar">${esc(initials(member.name))}</span>
-          <span class="grow"><strong>${esc(member.name)}</strong></span>
+          <span class="grow">${nameLine(trip, member.name, member.id)}</span>
         </button>`);
     }
   }
@@ -392,7 +393,7 @@ function accountsTab(store, trip, summary) {
                 <div class="balance-row">
                   <span class="avatar">${esc(initials(m.name))}</span>
                   <span class="grow">
-                    <strong>${esc(m.name)}</strong>
+                    ${nameLine(trip, m.name, m.id)}
                     ${partner ? `<span class="muted small">${esc(linkForMember(trip, m.id)?.kind === 'family' ? ru.inFamily : ru.inPair)} · ${esc(partner)}</span>` : ''}
                   </span>
                   <span class="bal ${cls}">
@@ -524,6 +525,7 @@ function createScreen(store) {
     localCurrency: 'THB',
     members: [],
     memberInput: '',
+    meId: null,
   };
   return `
     ${topBar({
@@ -558,8 +560,16 @@ function createScreen(store) {
         </div>
         <section class="card">
           <h2>${esc(ru.members)}</h2>
+          <p class="hint tight">${esc(ru.pickMeHint)}</p>
           <ul class="chip-list">
-            ${(d.members || []).map((m) => `<li class="name-chip">${esc(m.name)} <button type="button" data-action="draft-remove-member" data-id="${esc(m.id)}" aria-label="${esc(ru.remove)}">×</button></li>`).join('')}
+            ${(d.members || [])
+              .map(
+                (m) => `<li class="name-chip${d.meId === m.id ? ' is-me' : ''}">
+              <button type="button" data-action="draft-me" data-id="${esc(m.id)}">${esc(m.name)}${d.meId === m.id ? ` · ${esc(ru.iAm)}` : ''}</button>
+              <button type="button" data-action="draft-remove-member" data-id="${esc(m.id)}" aria-label="${esc(ru.remove)}">×</button>
+            </li>`,
+              )
+              .join('')}
           </ul>
           <div class="add-row">
             <input class="input" id="draft-member" placeholder="${esc(ru.memberName)}" value="${esc(d.memberInput || '')}" autocomplete="off" />
@@ -578,6 +588,18 @@ function tick(on) {
     : `<span class="tick tick-off" aria-hidden="true"></span>`;
 }
 
+function isMe(trip, id) {
+  return Boolean(trip?.meId && id && trip.meId === id);
+}
+
+function meBadge(trip, id) {
+  return isMe(trip, id) ? `<span class="me-badge">${esc(ru.iAm)}</span>` : '';
+}
+
+function nameLine(trip, name, id) {
+  return `<span class="name-line"><strong>${esc(name)}</strong>${meBadge(trip, id)}</span>`;
+}
+
 function amountField(sheet, id = 'sheet-amount') {
   return `
     <div class="field amount-field">
@@ -589,16 +611,65 @@ function amountField(sheet, id = 'sheet-amount') {
     </div>`;
 }
 
-function expenseLogicHint(trip, sheet) {
-  const selected = sheet.selectedIds || [];
-  const payers = sheet.payerIds || [];
-  const all = trip.members.length;
-  if (!selected.length) return ru.pickPeople;
-  if (sheet.account === 'personal' && !payers.length) return ru.pickPayers;
-  if (sheet.account === 'personal' && payers.length < selected.length) return ru.hintPaidBySome;
-  if (sheet.account !== 'personal' && selected.length < all) return ru.hintNotAllWent;
-  if (sheet.account !== 'personal' && selected.length === all && !sheet.splitTouched) return ru.hintPotAllEqual;
-  return '';
+function minorInput(valueMinor, action, id) {
+  const text = valueMinor ? String((valueMinor / 100).toLocaleString('ru-RU')).replace(/\u00a0/g, ' ') : '0';
+  return `<input class="split-input" inputmode="decimal" data-action="${esc(action)}" data-id="${esc(id)}" value="${esc(text)}" />`;
+}
+
+function potLeftForSheet(trip, sheet) {
+  const summary = computeTrip(trip, trip.rates.perRub, trip.baseCurrency);
+  let remainingBase = summary.pot.remaining;
+  if (sheet.editingId) {
+    const op = (trip.operations || []).find((item) => item.id === sheet.editingId);
+    if (op && op.account !== ACCOUNT.PERSONAL) {
+      const cover = splitsSum(op.coverShares || []);
+      const fromPot = Math.max(0, op.amountMinor - cover);
+      remainingBase += convertMinor(fromPot, op.currency, trip.baseCurrency, trip.rates.perRub);
+    }
+  }
+  return convertMinor(remainingBase, trip.baseCurrency, sheet.currency, trip.rates.perRub);
+}
+
+function reviewBlock(trip, sheet) {
+  const ids = trip.members.map((m) => m.id);
+  const preview = previewExpense(
+    {
+      amountMinor: sheet.amountMinor,
+      currency: sheet.currency,
+      account: sheet.account,
+      splits: sheet.splits,
+      paidShares: sheet.paidShares,
+      coverShares: sheet.account === ACCOUNT.PERSONAL ? [] : sheet.coverShares,
+    },
+    ids,
+  );
+  const hasPersonal = sheet.account === ACCOUNT.PERSONAL || preview.coverSum > 0;
+  if (!hasPersonal) {
+    const hint = (sheet.selectedIds || []).length < trip.members.length ? ru.hintNotAllWent : ru.hintPotAllEqual;
+    return `<p class="hint tight" data-testid="logic-hint">${esc(hint)}</p>`;
+  }
+  const rows = trip.members.filter((m) => {
+    const consumed = preview.consumed[m.id] || 0;
+    const paid = preview.paid[m.id] || 0;
+    const delta = preview.deltas[m.id] || 0;
+    return consumed || paid || delta;
+  });
+  if (!rows.length) {
+    return `<p class="hint tight" data-testid="logic-hint">${esc(ru.hintPotAllEqual)}</p>`;
+  }
+  return `
+    <div class="review-grid" data-testid="expense-review">
+      ${rows
+        .map((m) => {
+          const delta = preview.deltas[m.id] || 0;
+          const cls = delta > 0 ? 'is-plus' : delta < 0 ? 'is-minus' : '';
+          return `<div class="review-cell">
+            <span>${esc(m.name)}${isMe(trip, m.id) ? ` · ${esc(ru.iAm)}` : ''}</span>
+            <strong class="${cls}">${esc(formatMoney(delta, sheet.currency, { withSign: true }))}</strong>
+          </div>`;
+        })
+        .join('')}
+    </div>`;
 }
 
 function expenseSheet(trip, sheet) {
@@ -606,19 +677,33 @@ function expenseSheet(trip, sheet) {
   const step = Number(sheet.step) || 1;
   const title = editing ? ru.editExpense : ru.newExpense;
   const selected = new Set(sheet.selectedIds || []);
-  const payers = new Set(sheet.payerIds || []);
   const allOn = trip.members.length > 0 && trip.members.every((m) => selected.has(m.id));
   const total = Math.round(Number(sheet.amountMinor) || 0);
   const splits = sheet.splits || [];
   const diff = splitDiff(total, splits);
   const custom = Boolean(sheet.splitTouched);
+  const paidCustom = Boolean(sheet.paidTouched);
+  const paidEqual = Boolean(sheet.paidEqual);
+  const coverCustom = Boolean(sheet.coverTouched);
+  const potLeft = potLeftForSheet(trip, sheet);
+  const shortfall = sheet.account === ACCOUNT.PERSONAL ? 0 : Math.max(0, total - potLeft);
+  const paidSum = splitsSum(sheet.paidShares || []);
+  const coverSum = splitsSum(sheet.coverShares || []);
+  const paidDiff = sheet.account === ACCOUNT.PERSONAL ? total - paidSum : 0;
+  const coverDiff = shortfall ? shortfall - coverSum : 0;
   const ok =
     splitsBalanced(total, splits) &&
     (sheet.selectedIds || []).length > 0 &&
-    (sheet.account !== 'personal' || payers.size > 0);
+    (sheet.account !== ACCOUNT.PERSONAL || paidDiff === 0) &&
+    (sheet.account === ACCOUNT.PERSONAL || coverDiff === 0);
   const per = splits.length ? Math.round(total / splits.length) : 0;
-  const logicHint = expenseLogicHint(trip, sheet);
   const cat = categoryById(sheet.category);
+  const paidPeople = (() => {
+    const ids = new Set(sheet.selectedIds || []);
+    if (trip.meId) ids.add(trip.meId);
+    for (const row of sheet.paidShares || []) ids.add(row.memberId);
+    return trip.members.filter((m) => ids.has(m.id));
+  })();
   if (step === 1) {
     return `
       <div class="sheet-head">
@@ -627,6 +712,7 @@ function expenseSheet(trip, sheet) {
         <button class="icon-btn ghost" type="button" data-action="close-sheet" aria-label="${esc(ru.close)}">${icon('close')}</button>
       </div>
       ${amountField(sheet)}
+      <p class="hint tight">${esc(ru.amountHint)}</p>
       <p class="muted small" id="amount-hint"></p>
       <p class="field-label">${esc(ru.category)}</p>
       <div class="cat-grid">
@@ -639,11 +725,13 @@ function expenseSheet(trip, sheet) {
         <span>${esc(ru.description)}</span>
         <input class="input" id="sheet-desc" value="${esc(sheet.description || '')}" placeholder="${esc(ru.descriptionPh)}" autocomplete="off" />
       </label>
+      <p class="hint tight">${esc(ru.descriptionHint)}</p>
       ${sheet.error ? `<p class="error">${esc(sheet.error)}</p>` : ''}
       <button class="btn btn-primary" type="button" data-action="expense-next">${esc(ru.next)}</button>
       ${editing ? `<button class="btn btn-danger" type="button" data-action="sheet-delete">${esc(ru.deleteOp)}</button>` : ''}
     `;
   }
+  const footerDiff = sheet.account === ACCOUNT.PERSONAL ? paidDiff : coverDiff || (custom ? diff : 0);
   return `
     <div class="sheet-head">
       <h2>${esc(title)}</h2>
@@ -658,28 +746,6 @@ function expenseSheet(trip, sheet) {
       </div>
       <button class="linkish" type="button" data-action="expense-back">${esc(ru.edit)}</button>
     </div>
-    <p class="field-label">${esc(ru.payFrom)}</p>
-    <div class="toggle-pair">
-      <button class="tog${sheet.account !== 'personal' ? ' is-on' : ''}" type="button" data-action="sheet-account" data-id="shared">${esc(ru.shared)}</button>
-      <button class="tog${sheet.account === 'personal' ? ' is-on' : ''}" type="button" data-action="sheet-account" data-id="personal">${esc(ru.personal)}</button>
-    </div>
-    <p class="hint tight">${esc(sheet.account === 'personal' ? ru.whoPaidHint : ru.payFromHintShared)}</p>
-    ${
-      sheet.account === 'personal'
-        ? `<div class="select-list" data-testid="who-paid">
-        ${trip.members
-          .map((m) => {
-            const on = payers.has(m.id);
-            return `<button class="person-row${on ? ' is-on' : ''}" type="button" data-action="sheet-toggle-payer" data-id="${esc(m.id)}">
-              <span class="avatar">${esc(initials(m.name))}</span>
-              <span class="grow">${esc(m.name)}</span>
-              ${tick(on)}
-            </button>`;
-          })
-          .join('')}
-      </div>`
-        : ''
-    }
     <div class="section-head tight">
       <p class="field-label flush">${esc(ru.whoParticipated)}</p>
       <div class="mini-tog">
@@ -688,49 +754,114 @@ function expenseSheet(trip, sheet) {
       </div>
     </div>
     <p class="hint tight">${esc(ru.whoParticipatedHint)}</p>
-    <div class="select-list" data-testid="who-participated">
-    <button class="person-row${allOn ? ' is-on' : ''}" type="button" data-action="sheet-for-all">
-      <span class="avatar">${icon('people')}</span>
-      <span class="grow"><strong>${esc(ru.forAll)}</strong><span class="muted small">${esc(ruPeople(trip.members.length))}</span></span>
-      ${tick(allOn)}
-    </button>
-    ${trip.members
-      .map((m) => {
-        const on = selected.has(m.id);
-        const split = splits.find((s) => s.memberId === m.id);
-        const partner = pairPartnerName(trip, m.id);
-        const shareText = split ? formatMoney(split.amountMinor, sheet.currency) : '';
-        return `
-          <div class="person-split${custom && on ? ' is-custom' : ''}">
-            <button class="person-row${on ? ' is-on' : ''}" type="button" data-action="sheet-toggle-member" data-id="${esc(m.id)}">
-              <span class="avatar">${esc(initials(m.name))}</span>
-              <span class="grow"><strong>${esc(m.name)}</strong>${partner ? `<span class="muted small">${esc(ru.inPair)} с ${esc(partner)}</span>` : ''}</span>
-              ${!custom && on ? `<span class="split-quiet">${esc(shareText)}</span>` : ''}
-              ${tick(on)}
-            </button>
-            ${
-              custom && on
-                ? `<input class="split-input" inputmode="decimal" data-action="sheet-split" data-id="${esc(m.id)}" value="${esc(split ? String((split.amountMinor / 100).toLocaleString('ru-RU')).replace(/\u00a0/g, ' ') : '0')}" />`
-                : ''
-            }
-          </div>`;
-      })
-      .join('')}
+    <div class="pill-row" data-testid="who-participated">
+      <button class="pill${allOn ? ' is-on' : ''}" type="button" data-action="sheet-for-all">${esc(ru.forAll)}</button>
+      ${trip.members
+        .map((m) => {
+          const on = selected.has(m.id);
+          return `<button class="pill${on ? ' is-on' : ''}" type="button" data-action="sheet-toggle-member" data-id="${esc(m.id)}">${esc(m.name)}${isMe(trip, m.id) ? ` · ${esc(ru.iAm)}` : ''}</button>`;
+        })
+        .join('')}
     </div>
+    ${
+      custom
+        ? `<div class="select-list">
+        ${trip.members
+          .filter((m) => selected.has(m.id))
+          .map((m) => {
+            const split = splits.find((s) => s.memberId === m.id);
+            return `<div class="person-split is-custom">
+              <div class="person-row is-on">
+                <span class="avatar">${esc(initials(m.name))}</span>
+                <span class="grow">${nameLine(trip, m.name, m.id)}</span>
+              </div>
+              ${minorInput(split?.amountMinor || 0, 'sheet-split', m.id)}
+            </div>`;
+          })
+          .join('')}
+      </div>`
+        : ''
+    }
+    <p class="field-label">${esc(ru.payFrom)}</p>
+    <div class="toggle-pair">
+      <button class="tog${sheet.account !== 'personal' ? ' is-on' : ''}" type="button" data-action="sheet-account" data-id="shared">${esc(ru.shared)}</button>
+      <button class="tog${sheet.account === 'personal' ? ' is-on' : ''}" type="button" data-action="sheet-account" data-id="personal">${esc(ru.personal)}</button>
+    </div>
+    ${
+      sheet.account === 'personal'
+        ? paidCustom || paidEqual
+          ? `<p class="hint tight">${esc(ru.whoPaidHint)}</p>`
+          : ''
+        : `<p class="hint tight">${esc(shortfall ? t('hintPotShort', { amount: formatMoney(shortfall, sheet.currency) }) : t('hintPotOk', { amount: formatMoney(potLeft, sheet.currency) }))}</p>`
+    }
+    ${
+      sheet.account === 'personal'
+        ? `<div class="section-head tight">
+        <p class="field-label flush">${esc(ru.whoPaid)}</p>
+        <div class="mini-tog">
+          <button class="mini-tog-btn${!paidCustom && !paidEqual ? ' is-on' : ''}" type="button" data-action="sheet-paid-me">${esc(ru.paidMe)}</button>
+          <button class="mini-tog-btn${paidEqual && !paidCustom ? ' is-on' : ''}" type="button" data-action="sheet-paid-equal">${esc(ru.paidEqual)}</button>
+        </div>
+      </div>
+      <div class="select-list" data-testid="who-paid">
+        ${paidPeople
+          .filter((m) => paidCustom || paidEqual || ((sheet.paidShares || []).find((item) => item.memberId === m.id)?.amountMinor || 0) > 0)
+          .map((m) => {
+            const row = (sheet.paidShares || []).find((item) => item.memberId === m.id);
+            const amount = row ? row.amountMinor : 0;
+            return `<div class="person-split is-custom">
+              <div class="person-row${amount ? ' is-on' : ''}">
+                <span class="avatar">${esc(initials(m.name))}</span>
+                <span class="grow">${nameLine(trip, m.name, m.id)}</span>
+              </div>
+              ${minorInput(amount, 'sheet-paid', m.id)}
+            </div>`;
+          })
+          .join('')}
+      </div>
+      ${!paidCustom && !paidEqual ? `<p class="hint tight">${esc(ru.othersPaidZero)}</p>` : ''}`
+        : ''
+    }
+    ${
+      sheet.account !== 'personal' && shortfall > 0
+        ? `<div class="section-head tight">
+        <p class="field-label flush">${esc(ru.coverTitle)}</p>
+        <div class="mini-tog">
+          <button class="mini-tog-btn${!coverCustom ? ' is-on' : ''}" type="button" data-action="sheet-cover-me">${esc(ru.paidMe)}</button>
+          <button class="mini-tog-btn${coverCustom ? ' is-on' : ''}" type="button" data-action="sheet-cover-equal">${esc(ru.paidEqual)}</button>
+        </div>
+      </div>
+      <div class="select-list" data-testid="who-cover">
+        ${trip.members
+          .map((m) => {
+            const row = (sheet.coverShares || []).find((item) => item.memberId === m.id);
+            const amount = row ? row.amountMinor : 0;
+            return `<div class="person-split is-custom">
+              <div class="person-row${amount ? ' is-on' : ''}">
+                <span class="avatar">${esc(initials(m.name))}</span>
+                <span class="grow">${nameLine(trip, m.name, m.id)}</span>
+              </div>
+              ${minorInput(amount, 'sheet-cover', m.id)}
+            </div>`;
+          })
+          .join('')}
+      </div>`
+        : ''
+    }
+    ${reviewBlock(trip, sheet)}
     </div>
     <div class="sheet-footer">
-    ${logicHint ? `<p class="hint tight" data-testid="logic-hint">${esc(logicHint)}</p>` : ''}
     <div class="total-box">
       <div>
         <span>${esc(ru.total)}</span>
         <strong>${esc(formatMoney(total, sheet.currency))}</strong>
       </div>
-      <p class="muted small ${diff === 0 ? '' : 'is-warn'}" data-testid="split-diff">${
-        diff === 0
+      <p class="muted small ${footerDiff === 0 ? '' : 'is-warn'}" data-testid="split-diff">${
+        footerDiff === 0
           ? esc(t('perPerson', { amount: formatMoney(per, sheet.currency) }))
-          : diff > 0
-            ? esc(t('leftover', { amount: formatMoney(diff, sheet.currency) }))
-            : esc(t('overflow', { amount: formatMoney(-diff, sheet.currency) }))
+          : footerDiff > 0
+            ? esc(t('leftover', { amount: formatMoney(footerDiff, sheet.currency) }))
+            : esc(t('overflow', { amount: formatMoney(-footerDiff, sheet.currency) }))
       }</p>
     </div>
     ${sheet.error ? `<p class="error">${esc(sheet.error)}</p>` : ''}
@@ -814,6 +945,14 @@ function simpleOpSheet(trip, sheet) {
         <span>${esc(ru.memberName)}</span>
         <input class="input" id="member-name" value="${esc(sheet.name || '')}" autocomplete="off" />
       </label>
+      ${
+        sheet.memberId
+          ? `<button class="person-row${trip.meId === sheet.memberId ? ' is-on' : ''}" type="button" data-action="set-me" data-id="${esc(sheet.memberId)}">
+        <span class="grow"><strong>${esc(ru.thisIsMe)}</strong><span class="muted small">${esc(ru.pickMeHint)}</span></span>
+        ${tick(trip.meId === sheet.memberId)}
+      </button>`
+          : ''
+      }
       ${sheet.error ? `<p class="error">${esc(sheet.error)}</p>` : ''}
       <button class="btn btn-primary" type="button" data-action="member-save">${esc(ru.save)}</button>
       ${sheet.memberId ? `<button class="btn btn-danger" type="button" data-action="member-delete">${esc(ru.remove)}</button>` : ''}

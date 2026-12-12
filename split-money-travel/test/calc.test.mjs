@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ACCOUNT, computeBalances, computePot, computeTrip, minTransfers, OP } from '../js/calc.js';
+import { ACCOUNT, computeBalances, computePot, computeTrip, minTransfers, OP, previewExpense } from '../js/calc.js';
 import { convertMinor } from '../js/money.js';
 
 const rates = { RUB: 1, THB: 2.6, USD: 80 };
@@ -22,7 +22,7 @@ function trip(ops, extra = {}) {
   };
 }
 
-function exp({ amount, currency = 'THB', account = 'shared', payerId = null, payerIds, splits, category = 'food', description = '' }) {
+function exp({ amount, currency = 'THB', account = 'shared', payerId = null, payerIds, paidShares, coverShares, splits, category = 'food', description = '' }) {
   return {
     type: OP.EXPENSE,
     amountMinor: amount,
@@ -30,6 +30,8 @@ function exp({ amount, currency = 'THB', account = 'shared', payerId = null, pay
     account,
     payerId,
     payerIds,
+    paidShares,
+    coverShares,
     splits,
     category,
     description,
@@ -79,7 +81,7 @@ test('оплата с общака за всех поровну → долги 0
   assert.equal(minTransfers(balances).length, 0);
 });
 
-test('оплата с общака только за часть участников уравнивается', () => {
+test('оплата с кассы не за всех: личных долгов нет, кто не ходил consumed 0', () => {
   const two = {
     baseCurrency: 'RUB',
     members: [
@@ -96,14 +98,12 @@ test('оплата с общака только за часть участник
       }),
     ],
   };
-  const { balances } = computeBalances(two, { RUB: 1 }, 'RUB');
-  assert.equal(balances.a, -2000);
-  assert.equal(balances.b, 2000);
-  const transfers = minTransfers(balances);
-  assert.equal(transfers.length, 1);
-  assert.equal(transfers[0].fromId, 'a');
-  assert.equal(transfers[0].toId, 'b');
-  assert.equal(transfers[0].amountMinor, 2000);
+  const { balances, consumedAll } = computeBalances(two, { RUB: 1 }, 'RUB');
+  assert.equal(balances.a, 0);
+  assert.equal(balances.b, 0);
+  assert.equal(consumedAll.a, 4000);
+  assert.equal(consumedAll.b, 0);
+  assert.equal(minTransfers(balances).length, 0);
 });
 
 test('не все участвовали: кто не ходил, в расходе 0', () => {
@@ -122,8 +122,8 @@ test('не все участвовали: кто не ходил, в расхо�
   assert.equal(consumedAll.s, 0);
   assert.equal(consumedAll.m, 0);
   assert.equal(consumedAll.n, 2000);
-  assert.ok(balances.n < 0);
-  assert.ok(balances.s > 0);
+  assert.equal(balances.n, 0);
+  assert.equal(balances.s, 0);
 });
 
 test('сходили все, заплатили двое: остальные должны долю', () => {
@@ -146,6 +146,79 @@ test('сходили все, заплатили двое: остальные д�
   assert.equal(balances.o, 3000);
   assert.equal(balances.s, -3000);
   assert.equal(balances.m, -3000);
+});
+
+test('внёс 0, но был: доля всё равно вешается', () => {
+  const t = trip([
+    exp({
+      amount: 12000,
+      currency: 'RUB',
+      account: ACCOUNT.PERSONAL,
+      paidShares: [
+        { memberId: 'n', amountMinor: 12000 },
+        { memberId: 'o', amountMinor: 0 },
+        { memberId: 's', amountMinor: 0 },
+        { memberId: 'm', amountMinor: 0 },
+      ],
+      splits: [
+        { memberId: 'n', amountMinor: 3000 },
+        { memberId: 'o', amountMinor: 3000 },
+        { memberId: 's', amountMinor: 3000 },
+        { memberId: 'm', amountMinor: 3000 },
+      ],
+    }),
+  ]);
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(balances.n, 9000);
+  assert.equal(balances.o, -3000);
+  assert.equal(balances.s, -3000);
+  assert.equal(balances.m, -3000);
+});
+
+test('кассы не хватает: доплата из своих только на недостачу', () => {
+  const t = trip([
+    { type: OP.TOPUP, amountMinor: 8000, currency: 'RUB', contributorIds: ['n', 'o', 's', 'm'] },
+    exp({
+      amount: 12000,
+      currency: 'RUB',
+      account: 'shared',
+      coverShares: [{ memberId: 'n', amountMinor: 4000 }],
+      splits: [
+        { memberId: 'n', amountMinor: 3000 },
+        { memberId: 'o', amountMinor: 3000 },
+        { memberId: 's', amountMinor: 3000 },
+        { memberId: 'm', amountMinor: 3000 },
+      ],
+    }),
+  ]);
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  const pot = computePot(t, { RUB: 1 }, 'RUB');
+  assert.equal(pot.spent, 8000);
+  assert.equal(pot.remaining, 0);
+  assert.equal(balances.n, 3000);
+  assert.equal(balances.o, -1000);
+  assert.equal(balances.s, -1000);
+  assert.equal(balances.m, -1000);
+});
+
+test('сверка: я за всех, остальные в минусе', () => {
+  const preview = previewExpense(
+    {
+      amountMinor: 4800,
+      account: ACCOUNT.PERSONAL,
+      paidShares: [{ memberId: 'n', amountMinor: 4800 }],
+      splits: [
+        { memberId: 'n', amountMinor: 1200 },
+        { memberId: 'o', amountMinor: 1200 },
+        { memberId: 's', amountMinor: 1200 },
+        { memberId: 'm', amountMinor: 1200 },
+      ],
+    },
+    ['n', 'o', 's', 'm'],
+  );
+  assert.equal(preview.deltas.n, 3600);
+  assert.equal(preview.deltas.o, -1200);
+  assert.equal(preview.paid.o, 0);
 });
 
 test('личная оплата за других: они должны плательщику свои доли', () => {

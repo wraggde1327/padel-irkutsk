@@ -18,7 +18,7 @@ import {
 } from './state.js';
 import { buildExportPayload, downloadJson, exportFileName, parseImportJson } from './backup.js';
 import { ACCOUNT, computeTrip, expensePayerIds, OP } from './calc.js';
-import { convertMinor, equalizeSelected, formatMoney, parseAmountInput, splitsForMembers } from './money.js';
+import { convertMinor, equalizeSelected, formatMoney, parseAmountInput, splitEvenly, splitsForMembers, splitsSum } from './money.js';
 import { loadRates } from './currency.js';
 import { ru, t } from './i18n.js';
 
@@ -101,6 +101,7 @@ function ensureDraft() {
       localCurrency: 'THB',
       members: [],
       memberInput: '',
+      meId: null,
       nextId: 1,
     };
   }
@@ -213,11 +214,25 @@ function updateLiveHints() {
   }
 }
 
+function tripMeId(t0 = trip()) {
+  if (t0?.meId && t0.members.some((m) => m.id === t0.meId)) return t0.meId;
+  return t0?.members[0]?.id || null;
+}
+
+function mePaysAll(total, memberIds, meId) {
+  const ids = [...new Set([...(meId ? [meId] : []), ...(memberIds || [])])];
+  if (!ids.length) return [];
+  const payer = meId && ids.includes(meId) ? meId : ids[0];
+  return ids.map((id) => ({ memberId: id, amountMinor: id === payer ? total : 0 }));
+}
+
 function openExpense(op) {
   const t0 = trip();
   if (!t0) return;
   const members = t0.members.map((m) => m.id);
+  const me = tripMeId(t0);
   if (op) {
+    const payerIds = expensePayerIds(op);
     store.ui.sheet = {
       type: 'expense',
       step: 1,
@@ -228,11 +243,16 @@ function openExpense(op) {
       category: op.category || 'food',
       description: op.description || '',
       account: op.account || ACCOUNT.SHARED,
-      payerId: expensePayerIds(op)[0] || null,
-      payerIds: expensePayerIds(op),
+      payerId: payerIds[0] || null,
+      payerIds,
       selectedIds: (op.splits || []).map((s) => s.memberId),
       splits: (op.splits || []).map((s) => ({ ...s })),
       splitTouched: true,
+      paidShares: (op.paidShares || []).map((s) => ({ ...s })),
+      paidTouched: Boolean(op.paidShares?.length),
+      paidEqual: false,
+      coverShares: (op.coverShares || []).map((s) => ({ ...s })),
+      coverTouched: Boolean(op.coverShares?.length),
       error: '',
     };
   } else {
@@ -247,11 +267,16 @@ function openExpense(op) {
       category: 'food',
       description: '',
       account: ACCOUNT.SHARED,
-      payerId: null,
-      payerIds: [],
+      payerId: me,
+      payerIds: me ? [me] : [],
       selectedIds: [...members],
       splits: eq.splits,
       splitTouched: false,
+      paidShares: mePaysAll(0, members, me),
+      paidTouched: false,
+      paidEqual: false,
+      coverShares: mePaysAll(0, members, me),
+      coverTouched: false,
       error: '',
     };
   }
@@ -266,6 +291,56 @@ function refreshExpenseSplits() {
     sheet.splits = next.splits;
   } else {
     sheet.splits = equalizeSelected(sheet.amountMinor, sheet.selectedIds).splits;
+  }
+  refreshPaidShares();
+  refreshCoverShares();
+}
+
+function refreshPaidShares() {
+  const sheet = store.ui.sheet;
+  if (!sheet || sheet.type !== 'expense') return;
+  const total = Math.round(Number(sheet.amountMinor) || 0);
+  const selected = sheet.selectedIds || [];
+  const me = tripMeId();
+  const ids = [...new Set([...(me ? [me] : []), ...selected])];
+  if (sheet.paidTouched) {
+    sheet.paidShares = splitsForMembers(total, ids, sheet.paidShares).splits;
+  } else if (sheet.paidEqual) {
+    sheet.paidShares = splitEvenly(total, selected.length ? selected : ids);
+  } else {
+    sheet.paidShares = mePaysAll(total, ids, me);
+  }
+  sheet.payerIds = (sheet.paidShares || []).filter((row) => row.amountMinor > 0).map((row) => row.memberId);
+  sheet.payerId = sheet.payerIds[0] || null;
+}
+
+function refreshCoverShares() {
+  const sheet = store.ui.sheet;
+  if (!sheet || sheet.type !== 'expense') return;
+  const t0 = trip();
+  if (!t0) return;
+  const summary = computeTrip(t0, t0.rates.perRub, t0.baseCurrency);
+  let remainingBase = summary.pot.remaining;
+  if (sheet.editingId) {
+    const op = t0.operations.find((item) => item.id === sheet.editingId);
+    if (op && op.account !== ACCOUNT.PERSONAL) {
+      const cover = splitsSum(op.coverShares || []);
+      remainingBase += convertMinor(Math.max(0, op.amountMinor - cover), op.currency, t0.baseCurrency, t0.rates.perRub);
+    }
+  }
+  const potLeft = convertMinor(remainingBase, t0.baseCurrency, sheet.currency, t0.rates.perRub);
+  const shortfall = Math.max(0, Math.round(Number(sheet.amountMinor) || 0) - potLeft);
+  sheet.shortfallMinor = shortfall;
+  const me = tripMeId(t0);
+  const ids = t0.members.map((m) => m.id);
+  if (!shortfall) {
+    sheet.coverShares = [];
+    return;
+  }
+  if (sheet.coverTouched) {
+    sheet.coverShares = splitsForMembers(shortfall, ids, sheet.coverShares).splits;
+  } else {
+    sheet.coverShares = mePaysAll(shortfall, ids, me);
   }
 }
 
@@ -285,13 +360,18 @@ function saveExpense() {
     paint();
     return;
   }
-  const payerIds = sheet.account === ACCOUNT.PERSONAL ? [...new Set(sheet.payerIds || [])].filter(Boolean) : [];
-  if (sheet.account === ACCOUNT.PERSONAL && !payerIds.length) {
-    sheet.error = ru.pickPayer;
+  refreshExpenseSplits();
+  const payerIds = sheet.account === ACCOUNT.PERSONAL ? (sheet.paidShares || []).filter((row) => row.amountMinor > 0).map((row) => row.memberId) : [];
+  if (sheet.account === ACCOUNT.PERSONAL && splitsSum(sheet.paidShares || []) !== sheet.amountMinor) {
+    sheet.error = ru.splitsOff;
     paint();
     return;
   }
-  refreshExpenseSplits();
+  if (sheet.account !== ACCOUNT.PERSONAL && splitsSum(sheet.coverShares || []) !== (sheet.shortfallMinor || 0)) {
+    sheet.error = ru.splitsOff;
+    paint();
+    return;
+  }
   if (!sheet.splits || sheet.splits.reduce((s, r) => s + r.amountMinor, 0) !== sheet.amountMinor) {
     sheet.error = ru.splitsOff;
     paint();
@@ -306,6 +386,8 @@ function saveExpense() {
     account: sheet.account,
     payerId: payerIds[0] || null,
     payerIds,
+    paidShares: sheet.account === ACCOUNT.PERSONAL ? sheet.paidShares || [] : [],
+    coverShares: sheet.account === ACCOUNT.PERSONAL ? [] : (sheet.coverShares || []).filter((row) => row.amountMinor),
     splits: sheet.splits,
   };
   if (sheet.editingId) updateOperation(t0, sheet.editingId, payload);
@@ -654,10 +736,39 @@ function onClick(event) {
   }
   if (action === 'sheet-account') {
     store.ui.sheet.account = btn.dataset.id;
-    if (btn.dataset.id !== 'personal') {
-      store.ui.sheet.payerIds = [];
-      store.ui.sheet.payerId = null;
-    }
+    store.ui.sheet.paidTouched = false;
+    store.ui.sheet.paidEqual = false;
+    store.ui.sheet.coverTouched = false;
+    refreshExpenseSplits();
+    paint();
+    return;
+  }
+  if (action === 'sheet-paid-me') {
+    store.ui.sheet.paidTouched = false;
+    store.ui.sheet.paidEqual = false;
+    refreshPaidShares();
+    paint();
+    return;
+  }
+  if (action === 'sheet-paid-equal') {
+    store.ui.sheet.paidTouched = false;
+    store.ui.sheet.paidEqual = true;
+    refreshPaidShares();
+    paint();
+    return;
+  }
+  if (action === 'sheet-cover-me') {
+    store.ui.sheet.coverTouched = false;
+    refreshCoverShares();
+    paint();
+    return;
+  }
+  if (action === 'sheet-cover-equal') {
+    store.ui.sheet.coverTouched = false;
+    const t0 = trip();
+    const shortfall = store.ui.sheet.shortfallMinor || 0;
+    store.ui.sheet.coverShares = splitEvenly(shortfall, (t0?.members || []).map((m) => m.id));
+    store.ui.sheet.coverTouched = true;
     paint();
     return;
   }
@@ -667,12 +778,18 @@ function onClick(event) {
     else set.add(btn.dataset.id);
     store.ui.sheet.payerIds = [...set];
     store.ui.sheet.payerId = store.ui.sheet.payerIds[0] || null;
+    store.ui.sheet.paidEqual = true;
+    store.ui.sheet.paidTouched = false;
+    refreshPaidShares();
     paint();
     return;
   }
   if (action === 'sheet-payer') {
     store.ui.sheet.payerIds = [btn.dataset.id];
     store.ui.sheet.payerId = btn.dataset.id;
+    store.ui.sheet.paidTouched = false;
+    store.ui.sheet.paidEqual = false;
+    refreshPaidShares();
     paint();
     return;
   }
@@ -738,6 +855,15 @@ function onClick(event) {
     refreshRates(true);
     return;
   }
+  if (action === 'set-me') {
+    const t0 = trip();
+    if (t0 && btn.dataset.id) {
+      t0.meId = btn.dataset.id;
+      touchTrip(t0);
+    }
+    paint();
+    return;
+  }
   if (action === 'member-save') {
     const t0 = trip();
     const name = document.getElementById('member-name')?.value.trim();
@@ -750,7 +876,10 @@ function onClick(event) {
       const m = t0.members.find((item) => item.id === store.ui.sheet.memberId);
       if (m) m.name = name;
       touchTrip(t0);
-    } else addMember(t0, name);
+    } else {
+      const added = addMember(t0, name);
+      if (added && !t0.meId) t0.meId = added.id;
+    }
     closeOverlays();
     toast(ru.toastSaved);
     return;
@@ -765,6 +894,7 @@ function onClick(event) {
     }
     t0.members = t0.members.filter((m) => m.id !== id);
     t0.links = t0.links.filter((l) => !l.memberIds.includes(id));
+    if (t0.meId === id) t0.meId = t0.members[0]?.id || null;
     touchTrip(t0);
     closeOverlays();
     toast(ru.toastDeleted);
@@ -854,14 +984,23 @@ function onClick(event) {
     const d = readDraftFromDom();
     const name = (d.memberInput || '').trim();
     if (!name) return;
-    d.members.push({ id: `tmp${d.nextId++}`, name });
+    const id = `tmp${d.nextId++}`;
+    d.members.push({ id, name });
     d.memberInput = '';
+    if (!d.meId) d.meId = id;
     paint();
     return;
   }
   if (action === 'draft-remove-member') {
     const d = readDraftFromDom();
     d.members = d.members.filter((m) => m.id !== btn.dataset.id);
+    if (d.meId === btn.dataset.id) d.meId = d.members[0]?.id || null;
+    paint();
+    return;
+  }
+  if (action === 'draft-me') {
+    const d = readDraftFromDom();
+    d.meId = btn.dataset.id;
     paint();
     return;
   }
@@ -893,6 +1032,7 @@ function onClick(event) {
 
 function onInput(event) {
   const el = event.target;
+  if (el && el.isConnected === false) return;
   if (el.id === 'draft-name' || el.id === 'draft-start' || el.id === 'draft-end' || el.id === 'draft-member') {
     readDraftFromDom();
     return;
@@ -903,21 +1043,36 @@ function onInput(event) {
     updateLiveHints();
     return;
   }
-  if (el.dataset.action === 'sheet-split') {
+  if (el.dataset.action === 'sheet-split' || el.dataset.action === 'sheet-paid' || el.dataset.action === 'sheet-cover') {
     const sheet = store.ui.sheet;
     if (!sheet) return;
     const parsed = parseAmountInput(el.value);
     const amount = parsed == null ? 0 : parsed;
-    sheet.splitTouched = true;
-    sheet.splits = (sheet.splits || []).map((row) =>
-      row.memberId === el.dataset.id ? { ...row, amountMinor: amount } : row,
-    );
-    const exists = (sheet.splits || []).some((row) => row.memberId === el.dataset.id);
-    if (!exists) sheet.splits.push({ memberId: el.dataset.id, amountMinor: amount });
+    const id = el.dataset.id;
+    const writeList = (key, touchedKey) => {
+      sheet[touchedKey] = true;
+      sheet[key] = (sheet[key] || []).map((row) => (row.memberId === id ? { ...row, amountMinor: amount } : row));
+      if (!(sheet[key] || []).some((row) => row.memberId === id)) sheet[key].push({ memberId: id, amountMinor: amount });
+      return splitsSum(sheet[key]);
+    };
+    let target = sheet.amountMinor;
+    let sum = 0;
+    if (el.dataset.action === 'sheet-split') {
+      sheet.splitTouched = true;
+      sum = writeList('splits', 'splitTouched');
+      const selectedIds = sheet.selectedIds || [];
+      sum = (sheet.splits || []).filter((s) => selectedIds.includes(s.memberId)).reduce((s, r) => s + r.amountMinor, 0);
+    } else if (el.dataset.action === 'sheet-paid') {
+      sheet.paidEqual = false;
+      sum = writeList('paidShares', 'paidTouched');
+    } else {
+      sum = writeList('coverShares', 'coverTouched');
+      target = sheet.shortfallMinor || 0;
+    }
+    const diff = target - sum;
     const totalBox = root.querySelector('[data-testid="split-diff"]');
-    const selectedIds = sheet.selectedIds || [];
-    const diff = sheet.amountMinor - sheet.splits.filter((s) => selectedIds.includes(s.memberId)).reduce((s, r) => s + r.amountMinor, 0);
     const saveBtn = root.querySelector('[data-action="expense-save"]');
+    const selectedIds = sheet.selectedIds || [];
     if (saveBtn) saveBtn.disabled = diff !== 0 || !selectedIds.length;
     if (totalBox) {
       totalBox.classList.toggle('is-warn', diff !== 0);
@@ -953,6 +1108,10 @@ function onSubmit(event) {
     baseCurrency: d.baseCurrency,
     localCurrency: d.localCurrency,
     members: d.members.map((m, i) => ({ id: `m${i + 1}`, name: m.name })),
+    meId: (() => {
+      const idx = d.members.findIndex((m) => m.id === d.meId);
+      return idx >= 0 ? `m${idx + 1}` : d.members[0] ? 'm1' : null;
+    })(),
   });
   created.nextMemberNum = created.members.length + 1;
   store.ui.screen = 'trip';
