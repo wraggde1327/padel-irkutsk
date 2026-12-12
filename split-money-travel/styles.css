@@ -216,6 +216,27 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 .pot-card { padding-bottom: 0; overflow: hidden; }
 .pot-head { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
 .pot-copy { min-width: 0; flex: 1; }
+.rate-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 6px;
+  min-width: 0;
+}
+.rate-ico {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  color: var(--muted);
+}
+.rate-ico .ico { width: 14px; height: 14px; }
+.rate-text {
+  margin: 0 0 0 4px;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.3;
+}
 .plus-btn {
   width: 36px;
   height: 36px;
@@ -817,13 +838,23 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   color: inherit;
   opacity: 0.75;
 }
-.debt-row { gap: 8px; border-bottom: 1px solid var(--border); padding: 8px 0; cursor: default; }
+.debt-row { gap: 8px; border-bottom: 1px solid var(--border); padding: 8px 0; cursor: default; align-items: center; }
 .debt-row:last-child { border-bottom: 0; }
+.debt-row .grow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
 .debt-names {
   color: var(--muted);
   font-weight: 650;
   font-size: 14px;
 }
+.debt-amt { flex-wrap: nowrap; }
+.debt-amt .money-main { font-size: 16px; font-weight: 750; }
+.debt-amt .money-slash { font-size: 13px; }
+.debt-amt .money-sub { font-size: 12px; font-weight: 500; color: var(--muted); margin: 0; }
 
 .seg { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
 .seg-btn {
@@ -889,13 +920,17 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 .tiny-pair.is-slash .money-slash { font-size: 12px; }
 .tiny-pair.is-slash .money-sub { font-size: 12px; }
 .settle-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  border-radius: 8px;
   background: var(--primary);
   color: var(--primary-fg);
   flex-shrink: 0;
+  align-self: center;
 }
+.settle-btn .ico { width: 14px; height: 14px; }
 button.money-tap {
   cursor: pointer;
   min-height: 44px;
@@ -940,36 +975,47 @@ button.tiny-pair.money-tap { min-height: 36px; }
   gap: 6px;
   flex-wrap: wrap;
 }
-.balance-row { align-items: flex-start; }
+.balance-row { align-items: center; }
 .balance-body {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
-.balance-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-}
-.paid-pair .money-main { font-size: 18px; }
-.paid-pair .money-sub { font-size: 12px; }
+.balance-top,
 .balance-debt {
   display: flex;
-  justify-content: space-between;
   align-items: baseline;
+  justify-content: space-between;
   gap: 8px;
+  width: 100%;
+}
+.balance-top .name-line {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.paid-pair,
+.debt-pair { flex-wrap: nowrap; flex-shrink: 0; }
+.money-pair.is-slash.paid-pair .money-main { font-size: 15px; font-weight: 700; }
+.money-pair.is-slash.debt-pair .money-main { font-size: 14px; font-weight: 700; }
+.money-pair.is-slash.paid-pair .money-slash,
+.money-pair.is-slash.debt-pair .money-slash,
+.money-pair.is-slash.debt-amt .money-slash { font-size: 12px; }
+.money-pair.is-slash.paid-pair .money-sub,
+.money-pair.is-slash.debt-pair .money-sub,
+.money-pair.is-slash.debt-amt .money-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  margin: 0;
 }
 .debt-kind {
   font-size: 12px;
   font-weight: 500;
   color: var(--muted);
 }
-.debt-pair .money-main { font-size: 15px; font-weight: 700; }
-.debt-pair .money-sub { font-size: 11px; }
 .cat-spend-row {
   display: flex;
   align-items: center;
@@ -995,12 +1041,38 @@ button.tiny-pair.money-tap { min-height: 36px; }
   font-size: 15px;
   font-weight: 650;
 }
+.results-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 650;
+  flex-wrap: nowrap;
+}
+.results-row > span {
+  min-width: 0;
+  flex: 1 1 auto;
+  line-height: 1.25;
+}
+.results-row .money-pair {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.results-row.is-lead .tiny-pair .money-main { font-size: 15px; }
+.results-row.is-lead .tiny-pair .money-sub,
+.results-row.is-lead .tiny-pair .money-slash { font-size: 12px; color: var(--muted); font-weight: 500; }
+.results-avg { margin: 4px 0 0; }
 .results-sub {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  margin: 8px 0 0;
+  margin: 4px 0 0;
+  padding-left: 10px;
   font-size: 13px;
   font-weight: 500;
   color: var(--muted);
@@ -1074,22 +1146,31 @@ button.tiny-pair.money-tap { min-height: 36px; }
 .cat span { font-size: 11px; line-height: 1.2; }
 .cat .ico { display: block; }
 .cat.is-on { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
-.toggle-pair {
+.toggle-pair,
+.toggle-triple {
+  width: 100%;
   display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 0;
   background: var(--bg);
   border-radius: 12px;
   padding: 3px;
 }
+.toggle-pair { grid-template-columns: 1fr 1fr; }
+.toggle-triple {
+  grid-template-columns: 1fr 1fr 1fr;
+  margin-bottom: 10px;
+}
 .tog {
-  min-height: 40px;
+  min-height: 44px;
   border: 0;
   border-radius: 10px;
   background: transparent;
   font-weight: 650;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 6px 4px;
   cursor: pointer;
+  white-space: normal;
 }
 .tog.is-on { background: var(--primary); color: var(--primary-fg); }
 .person-split { display: block; }

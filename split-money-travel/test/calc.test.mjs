@@ -222,6 +222,146 @@ test('сверка: я за всех, остальные в минусе', () =>
   assert.equal(preview.paid.o, 0);
 });
 
+test('личные все поровну: балансы 0', () => {
+  const t = trip([
+    exp({
+      amount: 12000,
+      currency: 'RUB',
+      account: ACCOUNT.PERSONAL,
+      paidShares: [
+        { memberId: 'n', amountMinor: 3000 },
+        { memberId: 'o', amountMinor: 3000 },
+        { memberId: 's', amountMinor: 3000 },
+        { memberId: 'm', amountMinor: 3000 },
+      ],
+      splits: [
+        { memberId: 'n', amountMinor: 3000 },
+        { memberId: 'o', amountMinor: 3000 },
+        { memberId: 's', amountMinor: 3000 },
+        { memberId: 'm', amountMinor: 3000 },
+      ],
+    }),
+  ]);
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(balances.n, 0);
+  assert.equal(balances.o, 0);
+  assert.equal(balances.s, 0);
+  assert.equal(balances.m, 0);
+  assert.equal(minTransfers(balances).length, 0);
+});
+
+test('я оплатил за всех: остальные должны равные доли', () => {
+  const t = trip([
+    exp({
+      amount: 12000,
+      currency: 'RUB',
+      account: ACCOUNT.PERSONAL,
+      paidShares: [
+        { memberId: 'n', amountMinor: 12000 },
+        { memberId: 'o', amountMinor: 0 },
+        { memberId: 's', amountMinor: 0 },
+        { memberId: 'm', amountMinor: 0 },
+      ],
+      splits: [
+        { memberId: 'n', amountMinor: 3000 },
+        { memberId: 'o', amountMinor: 3000 },
+        { memberId: 's', amountMinor: 3000 },
+        { memberId: 'm', amountMinor: 3000 },
+      ],
+    }),
+  ]);
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(balances.n, 9000);
+  assert.equal(balances.o, -3000);
+  assert.equal(balances.s, -3000);
+  assert.equal(balances.m, -3000);
+});
+
+test('за себя лично и я оплатил: долг 0', () => {
+  const t = trip(
+    [
+      exp({
+        amount: 7700,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        forSelf: true,
+        paidShares: [
+          { memberId: 'n', amountMinor: 7700 },
+          { memberId: 'o', amountMinor: 0 },
+          { memberId: 's', amountMinor: 0 },
+          { memberId: 'm', amountMinor: 0 },
+        ],
+        splits: [{ memberId: 'n', amountMinor: 7700 }],
+      }),
+    ],
+    { meId: 'n' },
+  );
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(balances.n, 0);
+  assert.equal(balances.o, 0);
+  const expenses = computeExpenses(t, { RUB: 1 }, 'RUB');
+  assert.equal(expenses.selfTotal, 7700);
+  assert.equal(expenses.consumed.n, 7700);
+  const view = spendForViewer(t, expenses);
+  assert.equal(view.mine, 7700);
+  assert.equal(view.combined, 7700);
+  assert.equal(view.perPerson, 0);
+});
+
+test('за себя с кассы: долгов нет, касса уменьшается', () => {
+  const t = trip(
+    [
+      { type: OP.TOPUP, amountMinor: 20000, currency: 'RUB', contributorIds: ['n', 'o', 's', 'm'] },
+      exp({
+        amount: 5000,
+        currency: 'RUB',
+        account: ACCOUNT.SHARED,
+        forSelf: true,
+        splits: [{ memberId: 'n', amountMinor: 5000 }],
+      }),
+    ],
+    { meId: 'n' },
+  );
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  const pot = computePot(t, { RUB: 1 }, 'RUB');
+  assert.equal(pot.spent, 5000);
+  assert.equal(balances.n, 0);
+  assert.equal(balances.o, 0);
+  const expenses = computeExpenses(t, { RUB: 1 }, 'RUB');
+  assert.equal(expenses.selfTotal, 5000);
+  const view = spendForViewer(t, expenses);
+  assert.equal(view.mine, 5000);
+  assert.equal(view.combined, 5000);
+  assert.equal(view.perPerson, 0);
+});
+
+test('выбрали двоих, я оплатил: должны только они', () => {
+  const t = trip(
+    [
+      exp({
+        amount: 8000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        paidShares: [{ memberId: 'n', amountMinor: 8000 }],
+        splits: [
+          { memberId: 's', amountMinor: 4000 },
+          { memberId: 'm', amountMinor: 4000 },
+        ],
+      }),
+    ],
+    { meId: 'n' },
+  );
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(balances.n, 8000);
+  assert.equal(balances.o, 0);
+  assert.equal(balances.s, -4000);
+  assert.equal(balances.m, -4000);
+  const expenses = computeExpenses(t, { RUB: 1 }, 'RUB');
+  const view = spendForViewer(t, expenses);
+  assert.equal(view.mine, 0);
+  assert.equal(view.combined, 0);
+});
+
 test('личная оплата за других: они должны плательщику свои доли', () => {
   const t = trip([
     exp({
