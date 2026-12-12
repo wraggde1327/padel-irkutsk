@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ACCOUNT, computeBalances, computePot, computeTrip, minTransfers, OP, previewExpense } from '../js/calc.js';
+import { ACCOUNT, computeBalances, computeExpenses, computePot, computeTrip, minTransfers, OP, previewExpense, spendForViewer } from '../js/calc.js';
 import { convertMinor } from '../js/money.js';
 
 const rates = { RUB: 1, THB: 2.6, USD: 80 };
@@ -22,7 +22,7 @@ function trip(ops, extra = {}) {
   };
 }
 
-function exp({ amount, currency = 'THB', account = 'shared', payerId = null, payerIds, paidShares, coverShares, splits, category = 'food', description = '' }) {
+function exp({ amount, currency = 'THB', account = 'shared', payerId = null, payerIds, paidShares, coverShares, splits, category = 'food', description = '', forSelf = false }) {
   return {
     type: OP.EXPENSE,
     amountMinor: amount,
@@ -35,6 +35,7 @@ function exp({ amount, currency = 'THB', account = 'shared', payerId = null, pay
     splits,
     category,
     description,
+    forSelf,
     createdAt: '2026-12-12T10:00:00Z',
   };
 }
@@ -528,4 +529,43 @@ test('когда все рассчитались, балансы в нуле', (
     assert.equal(after.balances[id], 0);
   }
   assert.equal(after.transfers.length, 0);
+});
+
+test('за себя: только мой расход, долгов нет', () => {
+  const t = trip(
+    [
+      exp({
+        amount: 5000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        payerId: 'n',
+        forSelf: true,
+        splits: [{ memberId: 'n', amountMinor: 5000 }],
+      }),
+      exp({
+        amount: 8000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        payerId: 'n',
+        splits: [
+          { memberId: 'n', amountMinor: 4000 },
+          { memberId: 'o', amountMinor: 4000 },
+        ],
+      }),
+    ],
+    { fxSpreadPercent: 0, meId: 'n' },
+  );
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(balances.n, 4000);
+  assert.equal(balances.o, -4000);
+  const expenses = computeExpenses(t, { RUB: 1 }, 'RUB');
+  assert.equal(expenses.selfTotal, 5000);
+  assert.equal(expenses.consumed.n, 9000);
+  const view = spendForViewer(t, expenses);
+  assert.equal(view.mine, 9000);
+  assert.equal(view.linked.length, 1);
+  assert.equal(view.linked[0].id, 'o');
+  assert.equal(view.linked[0].amountMinor, 4000);
+  assert.equal(view.combined, 13000);
+  assert.equal(view.perPerson, 4000);
 });

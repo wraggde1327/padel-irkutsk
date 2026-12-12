@@ -343,6 +343,7 @@ function openExpense(op) {
       paidEqual: false,
       coverShares: (op.coverShares || []).map((s) => ({ ...s })),
       coverTouched: Boolean(op.coverShares?.length),
+      forSelf: Boolean(op.forSelf),
       error: '',
     };
   } else {
@@ -367,10 +368,30 @@ function openExpense(op) {
       paidEqual: false,
       coverShares: mePaysAll(0, members, me),
       coverTouched: false,
+      forSelf: false,
       error: '',
     };
   }
   paint();
+}
+
+function applyForSelf() {
+  const t0 = trip();
+  const sheet = store.ui.sheet;
+  if (!t0 || !sheet || sheet.type !== 'expense') return;
+  const me = tripMeId(t0) || t0.members[0]?.id || null;
+  if (!me) return;
+  sheet.forSelf = true;
+  sheet.selectedIds = [me];
+  sheet.splitTouched = false;
+  sheet.account = ACCOUNT.PERSONAL;
+  sheet.payerIds = [me];
+  sheet.payerId = me;
+  sheet.paidTouched = false;
+  sheet.paidEqual = false;
+  sheet.coverShares = [];
+  sheet.coverTouched = false;
+  refreshExpenseSplits();
 }
 
 function refreshExpenseSplits() {
@@ -482,6 +503,7 @@ function saveExpense() {
     paidShares: sheet.account === ACCOUNT.PERSONAL ? sheet.paidShares || [] : [],
     coverShares: sheet.account === ACCOUNT.PERSONAL ? [] : (sheet.coverShares || []).filter((row) => row.amountMinor),
     splits: sheet.splits,
+    forSelf: Boolean(sheet.forSelf),
   };
   if (sheet.editingId) updateOperation(t0, sheet.editingId, payload);
   else addOperation(t0, payload);
@@ -879,6 +901,7 @@ function onClick(event) {
   }
   if (action === 'sheet-account') {
     store.ui.sheet.account = btn.dataset.id;
+    store.ui.sheet.forSelf = false;
     store.ui.sheet.paidTouched = false;
     store.ui.sheet.paidEqual = false;
     store.ui.sheet.coverTouched = false;
@@ -954,7 +977,13 @@ function onClick(event) {
     paint();
     return;
   }
+  if (action === 'sheet-for-self') {
+    applyForSelf();
+    paint();
+    return;
+  }
   if (action === 'sheet-for-all') {
+    store.ui.sheet.forSelf = false;
     store.ui.sheet.selectedIds = trip().members.map((m) => m.id);
     store.ui.sheet.splitTouched = false;
     refreshExpenseSplits();
@@ -969,6 +998,7 @@ function onClick(event) {
       set.delete(id);
     } else {
       set.add(id);
+      store.ui.sheet.forSelf = false;
     }
     store.ui.sheet.selectedIds = [...set];
     refreshExpenseSplits();
@@ -976,12 +1006,22 @@ function onClick(event) {
     return;
   }
   if (action === 'sheet-equalize') {
+    if (store.ui.sheet.forSelf) {
+      store.ui.sheet.forSelf = false;
+      store.ui.sheet.selectedIds = trip().members.map((m) => m.id);
+      store.ui.sheet.account = ACCOUNT.SHARED;
+    }
     store.ui.sheet.splitTouched = false;
     refreshExpenseSplits();
     paint();
     return;
   }
   if (action === 'sheet-split-mode') {
+    if (store.ui.sheet.forSelf) {
+      store.ui.sheet.forSelf = false;
+      store.ui.sheet.selectedIds = trip().members.map((m) => m.id);
+      store.ui.sheet.account = ACCOUNT.SHARED;
+    }
     store.ui.sheet.splitTouched = btn.dataset.id === 'custom';
     refreshExpenseSplits();
     paint();

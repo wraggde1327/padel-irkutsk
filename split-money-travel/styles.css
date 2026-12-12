@@ -19,7 +19,7 @@
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --header-extra-top: 0px;
-  --bar: rgba(249, 249, 249, 0.94);
+  --bar: #ffffff;
   --tab-off: #8e8e93;
   --tab-on-bg: color-mix(in srgb, var(--fg) 10%, transparent);
   --cta: #e4e4e7;
@@ -71,7 +71,7 @@ html.is-standalone {
     --danger: #f87171;
     --orange: #fb923c;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
-    --bar: rgba(28, 28, 30, 0.94);
+    --bar: #18181b;
     --tab-off: #8e8e93;
     --tab-on-bg: color-mix(in srgb, var(--fg) 14%, transparent);
     --cta: #3f3f46;
@@ -167,7 +167,7 @@ button {
   overscroll-behavior-x: none;
   touch-action: pan-y;
   padding: 12px 16px 16px;
-  padding-bottom: var(--chrome-bottom, 0px);
+  padding-bottom: calc(20px + var(--chrome-bottom, 0px));
   margin: 0;
 }
 #app:not(:has(.tabs)) #main {
@@ -932,6 +932,60 @@ button.tiny-pair.money-tap { min-height: 36px; }
   gap: 6px;
   flex-wrap: wrap;
 }
+.balance-row { align-items: flex-start; }
+.balance-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.balance-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+.paid-pair .money-main { font-size: 18px; }
+.paid-pair .money-sub { font-size: 12px; }
+.balance-debt {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.debt-kind {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.debt-pair .money-main { font-size: 15px; font-weight: 700; }
+.debt-pair .money-sub { font-size: 11px; }
+.results-sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.results-sub .tiny-pair .money-main,
+.results-sub .tiny-pair .money-sub,
+.results-sub .tiny-pair .money-slash {
+  color: var(--muted);
+  font-weight: 500;
+}
+.split-head {
+  align-items: flex-start;
+}
+.split-head .mini-tog {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
 .pair-tag {
   font-size: 11px;
   font-weight: 500;
@@ -1063,10 +1117,9 @@ button.tiny-pair.money-tap { min-height: 36px; }
   padding: 7px 0 5px;
   padding-bottom: calc(5px + var(--safe-bottom));
   background: var(--bar);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
   border: 0;
-  box-shadow: none;
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -8px 20px rgb(0 0 0 / 0.06);
   width: 100%;
   max-width: 430px;
 }
