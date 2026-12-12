@@ -27,10 +27,13 @@ import {
   nextDisplayCurrency,
   parseAmountInput,
   quickCurrencyOrder,
+  isPositiveMinor,
+  selectedIdsAfterAmount,
   splitEvenly,
   splitsForMembers,
   splitsSum,
   tripSpreadPercent,
+  whoMemberCount,
 } from './money.js';
 import { loadRates } from './currency.js';
 import { ru, t } from './i18n.js';
@@ -1518,6 +1521,28 @@ function onClick(event) {
   }
 }
 
+function applyMemberAmountChrome(memberId, on) {
+  if (!root || !memberId) return;
+  for (const node of root.querySelectorAll(`[data-member-id="${memberId}"]`)) {
+    node.classList.toggle('is-on', on);
+    node.querySelector('.person-row')?.classList.toggle('is-on', on);
+  }
+  for (const node of root.querySelectorAll(`[data-action="sheet-toggle-member"][data-id="${memberId}"]`)) {
+    node.classList.toggle('is-on', on);
+  }
+}
+
+function applyWhoCountLabel(sheet, memberCount) {
+  const el = root?.querySelector('[data-testid="who-for-label"]');
+  if (!el || !sheet) return;
+  const n = whoMemberCount({
+    whoMode: sheet.whoMode || (sheet.forSelf ? 'self' : 'all'),
+    memberCount,
+    selectedIds: sheet.selectedIds,
+  });
+  el.textContent = t('membersDot', { n });
+}
+
 function onInput(event) {
   const el = event.target;
   if (el && el.isConnected === false) return;
@@ -1547,7 +1572,14 @@ function onInput(event) {
     let sum = 0;
     if (el.dataset.action === 'sheet-split') {
       sheet.splitTouched = true;
-      sum = writeList('splits', 'splitTouched');
+      writeList('splits', 'splitTouched');
+      if ((sheet.whoMode || 'all') === 'pick') {
+        sheet.selectedIds = selectedIdsAfterAmount({
+          selectedIds: sheet.selectedIds,
+          memberId: id,
+          amountMinor: amount,
+        });
+      }
       const selectedIds = sheet.selectedIds || [];
       sum = (sheet.splits || []).filter((s) => selectedIds.includes(s.memberId)).reduce((s, r) => s + r.amountMinor, 0);
     } else if (el.dataset.action === 'sheet-paid') {
@@ -1557,6 +1589,8 @@ function onInput(event) {
       sum = writeList('coverShares', 'coverTouched');
       target = sheet.shortfallMinor || 0;
     }
+    applyMemberAmountChrome(id, isPositiveMinor(amount));
+    applyWhoCountLabel(sheet, trip()?.members.length || 0);
     const diff = target - sum;
     const totalBox = root.querySelector('[data-testid="split-diff"]');
     const saveBtn = root.querySelector('[data-action="expense-save"]');

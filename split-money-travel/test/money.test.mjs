@@ -9,6 +9,9 @@ import {
   nextDisplayCurrency,
   parseAmountInput,
   amountInputText,
+  isPositiveMinor,
+  selectedIdsAfterAmount,
+  whoMemberCount,
   quickCurrencyOrder,
   ratesWithSpread,
   secondaryDisplayCurrency,
@@ -144,4 +147,34 @@ test('Поровну restores equal shares', () => {
   const { splits, diff } = equalizeSelected(480000, ['n', 'o', 's', 'm']);
   assert.equal(diff, 0);
   assert.ok(splits.every((r) => r.amountMinor === 120000));
+});
+
+test('isPositiveMinor treats empty and 0 as off', () => {
+  assert.equal(isPositiveMinor(0), false);
+  assert.equal(isPositiveMinor(null), false);
+  assert.equal(isPositiveMinor(''), false);
+  assert.equal(isPositiveMinor(1), true);
+  assert.equal(isPositiveMinor(120000), true);
+});
+
+test('whoMemberCount: all / pick / self', () => {
+  assert.equal(whoMemberCount({ whoMode: 'all', memberCount: 4, selectedIds: ['a'] }), 4);
+  assert.equal(whoMemberCount({ whoMode: 'pick', memberCount: 4, selectedIds: ['a', 'b'] }), 2);
+  assert.equal(whoMemberCount({ whoMode: 'self', memberCount: 4, selectedIds: ['a'] }), 1);
+  assert.equal(whoMemberCount({ whoMode: 'pick', memberCount: 4, selectedIds: [] }), 0);
+});
+
+test('selectedIdsAfterAmount adds on > 0 and drops 0 except last', () => {
+  assert.deepEqual(
+    selectedIdsAfterAmount({ selectedIds: ['a', 'b', 'c', 'd'], memberId: 'd', amountMinor: 0 }).sort(),
+    ['a', 'b', 'c'],
+  );
+  assert.deepEqual(
+    selectedIdsAfterAmount({ selectedIds: ['a', 'b'], memberId: 'c', amountMinor: 500 }).sort(),
+    ['a', 'b', 'c'],
+  );
+  assert.deepEqual(
+    selectedIdsAfterAmount({ selectedIds: ['a'], memberId: 'a', amountMinor: 0 }),
+    ['a'],
+  );
 });
