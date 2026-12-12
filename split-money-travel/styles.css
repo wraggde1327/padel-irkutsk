@@ -633,9 +633,15 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   white-space: nowrap;
   margin-left: 6px;
 }
-.op-amt.is-minus { color: var(--fg); }
+.op-amt.is-minus { color: var(--bad); }
 .op-amt.is-plus { color: var(--ok); }
-.op-amt.is-loan { color: var(--muted); }
+.op-amt.is-loan { color: var(--fg); }
+.op-who {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  line-height: 1.25;
+}
 .op-edit {
   width: 0;
   min-width: 0;
@@ -657,7 +663,9 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 .op-row.is-open .op-edit {
   width: 44px;
   min-width: 44px;
+  height: 44px;
   min-height: 44px;
+  align-self: center;
   margin-left: 8px;
   opacity: 1;
   transform: translateX(0);

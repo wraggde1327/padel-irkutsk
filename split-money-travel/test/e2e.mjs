@@ -327,6 +327,10 @@ async function main() {
     await page.waitForSelector('.picker-sheet', { state: 'detached' });
 
     await seedDemo(page);
+    assert.ok(await page.locator('.op-amt.is-minus').count());
+    assert.ok(await page.locator('.op-amt.is-loan').count());
+    assert.match(await page.locator('.op-row:has-text("Снорклинг") .op-who').innerText(), /Саша/);
+    assert.match(await page.locator('.op-row:has-text("Ужин на пляже") .op-who').innerText(), /Все/);
     await page.click('text=Ужин на пляже');
     await page.waitForSelector('.op-row.is-open .op-edit');
     const editBox = await page.locator('.op-row.is-open .op-edit').boundingBox();

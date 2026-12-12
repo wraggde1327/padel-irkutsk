@@ -257,6 +257,15 @@ function opSubtitle(trip, op) {
   return '';
 }
 
+function opWhoFor(trip, op) {
+  if (op.type !== 'expense') return '';
+  const ids = (op.splits || []).map((row) => row.memberId).filter(Boolean);
+  if (!ids.length) return '';
+  const all = (trip.members || []).map((m) => m.id);
+  if (all.length && ids.length === all.length && all.every((id) => ids.includes(id))) return ru.forAll;
+  return ids.map((id) => memberName(trip, id)).join(', ');
+}
+
 function opTitle(trip, op) {
   if (op.description) return op.description;
   if (op.type === 'topup') return ru.opTopup;
@@ -308,6 +317,7 @@ function historyHtml(trip, openId) {
           ${group.items
             .map((op) => {
               const open = openId === op.id;
+              const who = opWhoFor(trip, op);
               return `
               <div class="op-row${open ? ' is-open' : ''}" data-op-id="${esc(op.id)}">
                 <button class="op-main" type="button" data-action="toggle-op" data-id="${esc(op.id)}">
@@ -315,6 +325,7 @@ function historyHtml(trip, openId) {
                   <span class="op-text">
                     <strong>${esc(opTitle(trip, op))}</strong>
                     <span class="muted small">${esc(opSubtitle(trip, op))}</span>
+                    ${who ? `<span class="op-who">${esc(who)}</span>` : ''}
                   </span>
                   <span class="op-amt ${opAmountClass(op)}">${esc(opAmountText(op))}</span>
                 </button>
