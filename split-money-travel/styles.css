@@ -1172,7 +1172,10 @@ button.tiny-pair.money-tap { min-height: 36px; }
 .cat-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  column-gap: 8px;
+  row-gap: 12px;
+  margin-top: 4px;
+  margin-bottom: 6px;
 }
 .cat {
   min-height: 56px;
