@@ -1,0 +1,9 @@
+{
+  "name": "split-money-travel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/money.test.mjs test/calc.test.mjs test/currency.test.mjs test/store.test.mjs",
+    "test:e2e": "node test/e2e.mjs"
+  }
+}

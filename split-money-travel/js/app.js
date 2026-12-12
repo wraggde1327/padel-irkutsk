@@ -1,0 +1,979 @@
+import { renderApp } from './render.js';
+import {
+  activeTrip,
+  addLink,
+  addMember,
+  addOperation,
+  applyImport,
+  clearState,
+  emptyUi,
+  loadState,
+  memberUsed,
+  newTrip,
+  removeOperation,
+  saveState,
+  STORAGE_KEY,
+  touchTrip,
+  updateOperation,
+} from './state.js';
+import { buildExportPayload, downloadJson, exportFileName, parseImportJson } from './backup.js';
+import { ACCOUNT, computeTrip, OP } from './calc.js';
+import { convertMinor, equalizeSelected, formatMoney, parseAmountInput, splitsForMembers } from './money.js';
+import { loadRates } from './currency.js';
+import { ru, t } from './i18n.js';
+
+const root = document.getElementById('app');
+const fileInput = document.getElementById('import-file');
+let store = loadState();
+let lastPaintKey = '';
+let chromeObserver = null;
+let pendingImport = null;
+
+function pageScroller() {
+  return document.scrollingElement || document.documentElement;
+}
+
+function syncChromeInsets() {
+  if (!root) return;
+  const tabs = root.querySelector('.tabs');
+  const botH = tabs ? Math.round(tabs.getBoundingClientRect().height) : 0;
+  root.style.setProperty('--chrome-bottom', `${botH}px`);
+}
+
+function watchChromeInsets() {
+  syncChromeInsets();
+  if (typeof ResizeObserver === 'undefined') return;
+  if (!chromeObserver) chromeObserver = new ResizeObserver(() => syncChromeInsets());
+  chromeObserver.disconnect();
+  const tabs = root.querySelector('.tabs');
+  if (tabs) chromeObserver.observe(tabs);
+}
+
+function paintContextKey() {
+  return `${store.ui.screen}|${store.ui.activeId}|${store.ui.tab}|${store.ui.sheet?.type || ''}|${store.ui.sheet?.step || ''}`;
+}
+
+function restoreMainScroll(top) {
+  const apply = () => {
+    pageScroller().scrollTop = top;
+  };
+  apply();
+  requestAnimationFrame(() => {
+    apply();
+    requestAnimationFrame(apply);
+  });
+}
+
+function persist() {
+  saveState(store);
+}
+
+function trip() {
+  return activeTrip(store);
+}
+
+function toast(message) {
+  store.ui.toast = message;
+  paint();
+  window.clearTimeout(toast.timer);
+  toast.timer = window.setTimeout(() => {
+    if (store.ui.toast === message) {
+      store.ui.toast = '';
+      paint();
+    }
+  }, 2800);
+}
+
+function closeOverlays() {
+  store.ui.sheet = null;
+  store.ui.backupOpen = false;
+  store.ui.ratesOpen = false;
+  store.ui.importAsk = null;
+}
+
+function ensureDraft() {
+  if (!store.ui.createDraft) {
+    store.ui.createDraft = {
+      name: '',
+      startDate: '',
+      endDate: '',
+      baseCurrency: 'RUB',
+      localCurrency: 'THB',
+      members: [],
+      memberInput: '',
+      nextId: 1,
+    };
+  }
+  return store.ui.createDraft;
+}
+
+function readDraftFromDom() {
+  const d = ensureDraft();
+  const name = document.getElementById('draft-name');
+  const start = document.getElementById('draft-start');
+  const end = document.getElementById('draft-end');
+  const base = document.getElementById('draft-base');
+  const local = document.getElementById('draft-local');
+  const member = document.getElementById('draft-member');
+  if (name) d.name = name.value;
+  if (start) d.startDate = start.value;
+  if (end) d.endDate = end.value;
+  if (base) d.baseCurrency = base.value;
+  if (local) d.localCurrency = local.value;
+  if (member) d.memberInput = member.value;
+  return d;
+}
+
+function sheetAmountFromDom() {
+  const sheet = store.ui.sheet;
+  if (!sheet) return;
+  const input = document.getElementById('sheet-amount');
+  if (!input) return;
+  sheet.amountText = input.value;
+  const parsed = parseAmountInput(input.value);
+  sheet.amountMinor = parsed == null ? 0 : parsed;
+}
+
+function descFromDom() {
+  const el = document.getElementById('sheet-desc');
+  if (el && store.ui.sheet) store.ui.sheet.description = el.value;
+}
+
+function paint() {
+  if (!root) return;
+  const scroller = pageScroller();
+  const paintKey = paintContextKey();
+  const keepScroll = Boolean(scroller && paintKey === lastPaintKey);
+  const savedScroll = keepScroll ? scroller.scrollTop : 0;
+  const active = document.activeElement;
+  const id = active && (active.id || active.getAttribute?.('data-id') || '');
+  const tag = active && active.tagName;
+  const restoreFocus = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  const start = active && typeof active.selectionStart === 'number' ? active.selectionStart : null;
+  const end = active && typeof active.selectionEnd === 'number' ? active.selectionEnd : null;
+  const action = active?.getAttribute?.('data-action');
+  const dataId = active?.getAttribute?.('data-id');
+  renderApp(root, store);
+  watchChromeInsets();
+  persist();
+  lastPaintKey = paintKey;
+  const overlay = Boolean(store.ui.sheet || store.ui.backupOpen || store.ui.ratesOpen);
+  document.documentElement.classList.toggle('is-sheet-open', overlay);
+  document.body.classList.toggle('is-sheet-open', overlay);
+  if (keepScroll) restoreMainScroll(savedScroll);
+  if (restoreFocus) {
+    let el = id ? document.getElementById(id) : null;
+    if (!el && action && dataId) {
+      el = root.querySelector(`[data-action="${action}"][data-id="${dataId}"]`);
+    }
+    if (el && typeof el.focus === 'function') {
+      el.focus({ preventScroll: true });
+      if (start != null && typeof el.setSelectionRange === 'function') {
+        try {
+          el.setSelectionRange(start, end ?? start);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+  updateLiveHints();
+}
+
+function updateLiveHints() {
+  const sheet = store.ui.sheet;
+  const t0 = trip();
+  if (!sheet || !t0) return;
+  const amountEl = document.getElementById('sheet-amount');
+  const hint = document.getElementById('amount-hint');
+  if (amountEl && hint && sheet.type === 'expense') {
+    const parsed = parseAmountInput(amountEl.value) || 0;
+    if (parsed > 0 && sheet.currency !== t0.baseCurrency) {
+      const conv = convertMinor(parsed, sheet.currency, t0.baseCurrency, t0.rates.perRub);
+      const rate = t0.rates.perRub[sheet.currency];
+      hint.textContent = `≈ ${(conv / 100).toLocaleString('ru-RU')} ${t0.baseCurrency} · курс 1 ${sheet.currency} = ${rate} ${t0.baseCurrency === 'RUB' ? '₽' : t0.baseCurrency}`;
+    } else hint.textContent = '';
+  }
+  const settleHint = document.getElementById('settle-hint');
+  if (amountEl && settleHint && sheet.type === 'settle') {
+    const parsed = parseAmountInput(amountEl.value) || 0;
+    const display = sheet.displayCurrency || t0.localCurrency;
+    const inDisplay = convertMinor(parsed, sheet.currency, display, t0.rates.perRub);
+    const remain = (sheet.remainingMinor || 0) - inDisplay;
+    settleHint.textContent = `= ${formatMoney(inDisplay, display)} · останется ${formatMoney(remain, display)}`;
+  }
+}
+
+function openExpense(op) {
+  const t0 = trip();
+  if (!t0) return;
+  const members = t0.members.map((m) => m.id);
+  if (op) {
+    store.ui.sheet = {
+      type: 'expense',
+      step: 1,
+      editingId: op.id,
+      amountText: String((op.amountMinor / 100).toLocaleString('ru-RU')).replace(/\u00a0/g, ' '),
+      amountMinor: op.amountMinor,
+      currency: op.currency,
+      category: op.category || 'food',
+      description: op.description || '',
+      account: op.account || ACCOUNT.SHARED,
+      payerId: op.payerId,
+      selectedIds: (op.splits || []).map((s) => s.memberId),
+      splits: (op.splits || []).map((s) => ({ ...s })),
+      splitTouched: true,
+      error: '',
+    };
+  } else {
+    const eq = equalizeSelected(0, members);
+    store.ui.sheet = {
+      type: 'expense',
+      step: 1,
+      editingId: null,
+      amountText: '',
+      amountMinor: 0,
+      currency: t0.localCurrency || 'THB',
+      category: 'food',
+      description: '',
+      account: ACCOUNT.SHARED,
+      payerId: t0.members[0]?.id || null,
+      selectedIds: [...members],
+      splits: eq.splits,
+      splitTouched: false,
+      error: '',
+    };
+  }
+  paint();
+}
+
+function refreshExpenseSplits() {
+  const sheet = store.ui.sheet;
+  if (!sheet || sheet.type !== 'expense') return;
+  if (sheet.splitTouched) {
+    const next = splitsForMembers(sheet.amountMinor, sheet.selectedIds, sheet.splits);
+    sheet.splits = next.splits;
+  } else {
+    sheet.splits = equalizeSelected(sheet.amountMinor, sheet.selectedIds).splits;
+  }
+}
+
+function saveExpense() {
+  const t0 = trip();
+  const sheet = store.ui.sheet;
+  if (!t0 || !sheet) return;
+  sheetAmountFromDom();
+  descFromDom();
+  if (!sheet.amountMinor) {
+    sheet.error = ru.amountNeeded;
+    paint();
+    return;
+  }
+  if (!(sheet.selectedIds || []).length) {
+    sheet.error = ru.pickPeople;
+    paint();
+    return;
+  }
+  if (sheet.account === ACCOUNT.PERSONAL && !sheet.payerId) {
+    sheet.error = ru.pickPayer;
+    paint();
+    return;
+  }
+  refreshExpenseSplits();
+  if (!sheet.splits || sheet.splits.reduce((s, r) => s + r.amountMinor, 0) !== sheet.amountMinor) {
+    sheet.error = ru.splitsOff;
+    paint();
+    return;
+  }
+  const payload = {
+    type: OP.EXPENSE,
+    amountMinor: sheet.amountMinor,
+    currency: sheet.currency,
+    description: sheet.description || '',
+    category: sheet.category,
+    account: sheet.account,
+    payerId: sheet.account === ACCOUNT.PERSONAL ? sheet.payerId : null,
+    splits: sheet.splits,
+  };
+  if (sheet.editingId) updateOperation(t0, sheet.editingId, payload);
+  else addOperation(t0, payload);
+  closeOverlays();
+  toast(ru.toastSaved);
+}
+
+function openTopup(op) {
+  const t0 = trip();
+  if (!t0) return;
+  store.ui.sheet = {
+    type: 'topup',
+    editingId: op?.id || null,
+    amountText: op ? String(op.amountMinor / 100) : '',
+    amountMinor: op?.amountMinor || 0,
+    currency: op?.currency || t0.baseCurrency,
+    description: op?.description || '',
+    error: '',
+  };
+  paint();
+}
+
+function saveTopup() {
+  const t0 = trip();
+  const sheet = store.ui.sheet;
+  if (!t0 || !sheet) return;
+  sheetAmountFromDom();
+  descFromDom();
+  if (!sheet.amountMinor) {
+    sheet.error = ru.amountNeeded;
+    paint();
+    return;
+  }
+  const payload = {
+    type: OP.TOPUP,
+    amountMinor: sheet.amountMinor,
+    currency: sheet.currency,
+    description: sheet.description || '',
+    contributorIds: t0.members.map((m) => m.id),
+  };
+  if (sheet.editingId) updateOperation(t0, sheet.editingId, payload);
+  else addOperation(t0, payload);
+  closeOverlays();
+  toast(ru.toastSaved);
+}
+
+function openLoan(op) {
+  const t0 = trip();
+  if (!t0) return;
+  store.ui.sheet = {
+    type: 'loan',
+    editingId: op?.id || null,
+    amountText: op ? String(op.amountMinor / 100) : '',
+    amountMinor: op?.amountMinor || 0,
+    currency: op?.currency || t0.localCurrency,
+    description: op?.description || '',
+    fromId: op?.fromId || t0.members[1]?.id || t0.members[0]?.id,
+    toId: op?.toId || t0.members[0]?.id,
+    error: '',
+  };
+  paint();
+}
+
+function saveLoan() {
+  const t0 = trip();
+  const sheet = store.ui.sheet;
+  if (!t0 || !sheet) return;
+  sheetAmountFromDom();
+  descFromDom();
+  const toEl = document.getElementById('loan-to');
+  const fromEl = document.getElementById('loan-from');
+  if (toEl) sheet.toId = toEl.value;
+  if (fromEl) sheet.fromId = fromEl.value;
+  if (!sheet.amountMinor) {
+    sheet.error = ru.amountNeeded;
+    paint();
+    return;
+  }
+  if (!sheet.fromId || !sheet.toId || sheet.fromId === sheet.toId) {
+    sheet.error = ru.loanNeedPeople;
+    paint();
+    return;
+  }
+  const payload = {
+    type: OP.LOAN,
+    amountMinor: sheet.amountMinor,
+    currency: sheet.currency,
+    description: sheet.description || '',
+    fromId: sheet.fromId,
+    toId: sheet.toId,
+  };
+  if (sheet.editingId) updateOperation(t0, sheet.editingId, payload);
+  else addOperation(t0, payload);
+  closeOverlays();
+  toast(ru.toastSaved);
+}
+
+function openSettle(fromId, toId) {
+  const t0 = trip();
+  if (!t0) return;
+  const display = store.ui.displayCurrency || t0.localCurrency;
+  const summary = computeTrip(t0, t0.rates.perRub, display);
+  const row = summary.transfers.find((item) => item.fromId === fromId && item.toId === toId);
+  if (!row) return;
+  store.ui.sheet = {
+    type: 'settle',
+    fromId,
+    toId,
+    remainingMinor: row.amountDisplay,
+    remainingBase: row.amountMinor,
+    displayCurrency: display,
+    amountText: String(row.amountDisplay / 100),
+    amountMinor: row.amountDisplay,
+    currency: display,
+    error: '',
+  };
+  paint();
+}
+
+function saveSettle() {
+  const t0 = trip();
+  const sheet = store.ui.sheet;
+  if (!t0 || !sheet) return;
+  sheetAmountFromDom();
+  if (!sheet.amountMinor) {
+    sheet.error = ru.amountNeeded;
+    paint();
+    return;
+  }
+  const payload = {
+    type: OP.SETTLEMENT,
+    amountMinor: sheet.amountMinor,
+    currency: sheet.currency,
+    fromId: sheet.fromId,
+    toId: sheet.toId,
+    description: `${t0.members.find((m) => m.id === sheet.fromId)?.name || ''} → ${t0.members.find((m) => m.id === sheet.toId)?.name || ''}`,
+  };
+  if (sheet.editingId) updateOperation(t0, sheet.editingId, payload);
+  else addOperation(t0, payload);
+  closeOverlays();
+  toast(ru.toastSaved);
+}
+
+function openOp(op) {
+  if (op.type === OP.EXPENSE) openExpense(op);
+  else if (op.type === OP.TOPUP) openTopup(op);
+  else if (op.type === OP.LOAN) openLoan(op);
+  else if (op.type === OP.SETTLEMENT) {
+    store.ui.sheet = {
+      type: 'settle',
+      editingId: op.id,
+      fromId: op.fromId,
+      toId: op.toId,
+      amountText: String(op.amountMinor / 100),
+      amountMinor: op.amountMinor,
+      currency: op.currency,
+      remainingMinor: op.amountMinor,
+      remainingBase: op.amountMinor,
+      displayCurrency: op.currency,
+      error: '',
+    };
+    paint();
+  }
+}
+
+function deleteCurrentOp() {
+  const t0 = trip();
+  const id = store.ui.sheet?.editingId;
+  if (!t0 || !id) return;
+  removeOperation(t0, id);
+  closeOverlays();
+  toast(ru.toastDeleted);
+}
+
+async function refreshRates(force = true) {
+  const t0 = trip();
+  store.ui.ratesStatus = '…';
+  paint();
+  try {
+    const rates = await loadRates({ force, now: new Date() });
+    if (t0) {
+      t0.rates = {
+        perRub: { ...t0.rates.perRub, ...rates.perRub, RUB: 1 },
+        fetchedAt: rates.fetchedAt,
+        source: rates.source,
+        manual: false,
+      };
+      touchTrip(t0);
+    }
+    store.ui.ratesStatus = rates.source === 'fallback' ? ru.ratesOffline : ru.ratesUpdated;
+  } catch {
+    store.ui.ratesStatus = ru.ratesOffline;
+  }
+  paint();
+}
+
+function onClick(event) {
+  const btn = event.target.closest('[data-action]');
+  if (!btn) return;
+  const action = btn.dataset.action;
+  if (action === 'backdrop') {
+    if (event.target === btn) closeOverlays();
+    paint();
+    return;
+  }
+  if (action === 'go-home') {
+    closeOverlays();
+    store.ui.screen = 'home';
+    store.ui.activeId = store.ui.activeId;
+    paint();
+    return;
+  }
+  if (action === 'go-create') {
+    store.ui.screen = 'create';
+    store.ui.createDraft = null;
+    ensureDraft();
+    paint();
+    return;
+  }
+  if (action === 'open-trip') {
+    store.ui.screen = 'trip';
+    store.ui.activeId = btn.dataset.id;
+    store.ui.tab = 'home';
+    store.ui.displayCurrency = trip()?.localCurrency;
+    closeOverlays();
+    paint();
+    refreshRates(false);
+    return;
+  }
+  if (action === 'tab') {
+    store.ui.tab = btn.dataset.tab;
+    store.ui.historyOpenId = null;
+    paint();
+    return;
+  }
+  if (action === 'toggle-expenses') {
+    store.ui.expensesOpen = store.ui.expensesOpen === false;
+    paint();
+    return;
+  }
+  if (action === 'toggle-op') {
+    store.ui.historyOpenId = store.ui.historyOpenId === btn.dataset.id ? null : btn.dataset.id;
+    paint();
+    return;
+  }
+  if (action === 'edit-op') {
+    const op = trip()?.operations.find((item) => item.id === btn.dataset.id);
+    if (op) openOp(op);
+    return;
+  }
+  if (action === 'open-expense') {
+    openExpense();
+    return;
+  }
+  if (action === 'open-loan') {
+    openLoan();
+    return;
+  }
+  if (action === 'open-topup') {
+    openTopup();
+    return;
+  }
+  if (action === 'open-settings') {
+    store.ui.sheet = { type: 'settings' };
+    paint();
+    return;
+  }
+  if (action === 'open-member') {
+    store.ui.sheet = { type: 'member', name: '', memberId: null, error: '' };
+    paint();
+    return;
+  }
+  if (action === 'edit-member') {
+    const m = trip()?.members.find((item) => item.id === btn.dataset.id);
+    store.ui.sheet = { type: 'member', name: m?.name || '', memberId: m?.id || null, error: '' };
+    paint();
+    return;
+  }
+  if (action === 'open-link') {
+    store.ui.sheet = { type: 'link', linkIds: [], linkKind: 'couple', error: '' };
+    paint();
+    return;
+  }
+  if (action === 'open-backup') {
+    store.ui.backupOpen = true;
+    paint();
+    return;
+  }
+  if (action === 'close-backup') {
+    store.ui.backupOpen = false;
+    store.ui.importAsk = null;
+    paint();
+    return;
+  }
+  if (action === 'open-rates') {
+    store.ui.ratesOpen = true;
+    paint();
+    return;
+  }
+  if (action === 'close-rates') {
+    store.ui.ratesOpen = false;
+    paint();
+    return;
+  }
+  if (action === 'close-sheet') {
+    closeOverlays();
+    paint();
+    return;
+  }
+  if (action === 'sheet-currency') {
+    sheetAmountFromDom();
+    store.ui.sheet.currency = btn.dataset.code;
+    paint();
+    return;
+  }
+  if (action === 'sheet-category') {
+    store.ui.sheet.category = btn.dataset.id;
+    paint();
+    return;
+  }
+  if (action === 'expense-next') {
+    sheetAmountFromDom();
+    descFromDom();
+    if (!store.ui.sheet.amountMinor) {
+      store.ui.sheet.error = ru.amountNeeded;
+      paint();
+      return;
+    }
+    store.ui.sheet.error = '';
+    store.ui.sheet.step = 2;
+    refreshExpenseSplits();
+    paint();
+    return;
+  }
+  if (action === 'expense-back') {
+    sheetAmountFromDom();
+    store.ui.sheet.step = 1;
+    paint();
+    return;
+  }
+  if (action === 'sheet-account') {
+    store.ui.sheet.account = btn.dataset.id;
+    paint();
+    return;
+  }
+  if (action === 'sheet-payer') {
+    store.ui.sheet.payerId = btn.dataset.id;
+    paint();
+    return;
+  }
+  if (action === 'sheet-for-all') {
+    store.ui.sheet.selectedIds = trip().members.map((m) => m.id);
+    store.ui.sheet.splitTouched = false;
+    refreshExpenseSplits();
+    paint();
+    return;
+  }
+  if (action === 'sheet-toggle-member') {
+    const id = btn.dataset.id;
+    const set = new Set(store.ui.sheet.selectedIds || []);
+    if (set.has(id)) set.delete(id);
+    else set.add(id);
+    store.ui.sheet.selectedIds = [...set];
+    refreshExpenseSplits();
+    paint();
+    return;
+  }
+  if (action === 'sheet-equalize') {
+    store.ui.sheet.splitTouched = false;
+    refreshExpenseSplits();
+    paint();
+    return;
+  }
+  if (action === 'expense-save') {
+    saveExpense();
+    return;
+  }
+  if (action === 'topup-save') {
+    saveTopup();
+    return;
+  }
+  if (action === 'loan-save') {
+    saveLoan();
+    return;
+  }
+  if (action === 'settle-save') {
+    saveSettle();
+    return;
+  }
+  if (action === 'sheet-delete') {
+    deleteCurrentOp();
+    return;
+  }
+  if (action === 'open-settle') {
+    openSettle(btn.dataset.from, btn.dataset.to);
+    return;
+  }
+  if (action === 'set-display') {
+    store.ui.displayCurrency = btn.dataset.code;
+    paint();
+    return;
+  }
+  if (action === 'refresh-rates') {
+    refreshRates(true);
+    return;
+  }
+  if (action === 'member-save') {
+    const t0 = trip();
+    const name = document.getElementById('member-name')?.value.trim();
+    if (!name) {
+      store.ui.sheet.error = ru.memberName;
+      paint();
+      return;
+    }
+    if (store.ui.sheet.memberId) {
+      const m = t0.members.find((item) => item.id === store.ui.sheet.memberId);
+      if (m) m.name = name;
+      touchTrip(t0);
+    } else addMember(t0, name);
+    closeOverlays();
+    toast(ru.toastSaved);
+    return;
+  }
+  if (action === 'member-delete') {
+    const t0 = trip();
+    const id = store.ui.sheet.memberId;
+    if (memberUsed(t0, id)) {
+      store.ui.sheet.error = ru.memberInUse;
+      paint();
+      return;
+    }
+    t0.members = t0.members.filter((m) => m.id !== id);
+    t0.links = t0.links.filter((l) => !l.memberIds.includes(id));
+    touchTrip(t0);
+    closeOverlays();
+    toast(ru.toastDeleted);
+    return;
+  }
+  if (action === 'link-kind') {
+    store.ui.sheet.linkKind = btn.dataset.id;
+    paint();
+    return;
+  }
+  if (action === 'link-toggle') {
+    const set = new Set(store.ui.sheet.linkIds || []);
+    if (set.has(btn.dataset.id)) set.delete(btn.dataset.id);
+    else set.add(btn.dataset.id);
+    store.ui.sheet.linkIds = [...set];
+    paint();
+    return;
+  }
+  if (action === 'link-save') {
+    const ids = store.ui.sheet.linkIds || [];
+    if (ids.length < 2) {
+      store.ui.sheet.error = ru.needTwoForLink;
+      paint();
+      return;
+    }
+    addLink(trip(), ids, store.ui.sheet.linkKind);
+    closeOverlays();
+    toast(ru.toastSaved);
+    return;
+  }
+  if (action === 'unlink') {
+    const t0 = trip();
+    t0.links = t0.links.filter((l) => l.id !== btn.dataset.id);
+    touchTrip(t0);
+    paint();
+    return;
+  }
+  if (action === 'settings-save') {
+    const t0 = trip();
+    t0.name = document.getElementById('set-name')?.value.trim() || t0.name;
+    t0.startDate = document.getElementById('set-start')?.value || '';
+    t0.endDate = document.getElementById('set-end')?.value || '';
+    t0.baseCurrency = document.getElementById('set-base')?.value || t0.baseCurrency;
+    t0.localCurrency = document.getElementById('set-local')?.value || t0.localCurrency;
+    touchTrip(t0);
+    closeOverlays();
+    toast(ru.toastSaved);
+    return;
+  }
+  if (action === 'rates-save') {
+    const t0 = trip();
+    const inputs = root.querySelectorAll('[data-rate-code]');
+    for (const input of inputs) {
+      const n = Number(String(input.value).replace(',', '.').replace(/\s/g, ''));
+      if (Number.isFinite(n) && n > 0) t0.rates.perRub[input.dataset.rateCode] = n;
+    }
+    t0.rates.manual = true;
+    t0.rates.fetchedAt = new Date().toISOString();
+    t0.rates.source = 'manual';
+    touchTrip(t0);
+    store.ui.ratesOpen = false;
+    toast(ru.ratesSaved);
+    return;
+  }
+  if (action === 'export') {
+    const payload = buildExportPayload(store.trips);
+    downloadJson(exportFileName(trip()?.name || 'poezdki'), payload);
+    return;
+  }
+  if (action === 'import') {
+    fileInput?.click();
+    return;
+  }
+  if (action === 'import-mode') {
+    try {
+      applyImport(store, pendingImport, btn.dataset.mode);
+      pendingImport = null;
+      store.ui.importAsk = null;
+      store.ui.backupOpen = false;
+      toast(ru.toastSaved);
+    } catch (err) {
+      toast(err.message);
+    }
+    return;
+  }
+  if (action === 'draft-add-member') {
+    const d = readDraftFromDom();
+    const name = (d.memberInput || '').trim();
+    if (!name) return;
+    d.members.push({ id: `tmp${d.nextId++}`, name });
+    d.memberInput = '';
+    paint();
+    return;
+  }
+  if (action === 'draft-remove-member') {
+    const d = readDraftFromDom();
+    d.members = d.members.filter((m) => m.id !== btn.dataset.id);
+    paint();
+    return;
+  }
+  if (action === 'ask-delete-trip') {
+    const item = store.trips.find((x) => x.id === btn.dataset.id) || trip();
+    store.ui.sheet = {
+      type: 'confirm',
+      title: ru.deleteTrip,
+      message: t('confirmDeleteTrip', { name: item?.name || '' }),
+      okAction: 'delete-trip',
+      okId: item?.id,
+      okLabel: ru.deleteTrip,
+    };
+    paint();
+    return;
+  }
+  if (action === 'delete-trip') {
+    const id = btn.dataset.id;
+    store.trips = store.trips.filter((x) => x.id !== id);
+    if (store.ui.activeId === id) {
+      store.ui.activeId = null;
+      store.ui.screen = 'home';
+    }
+    closeOverlays();
+    toast(ru.toastDeleted);
+    return;
+  }
+}
+
+function onInput(event) {
+  const el = event.target;
+  if (el.id === 'draft-name' || el.id === 'draft-start' || el.id === 'draft-end' || el.id === 'draft-member') {
+    readDraftFromDom();
+    return;
+  }
+  if (el.id === 'sheet-amount' || el.id === 'sheet-desc') {
+    if (el.id === 'sheet-amount') sheetAmountFromDom();
+    else descFromDom();
+    updateLiveHints();
+    return;
+  }
+  if (el.dataset.action === 'sheet-split') {
+    const sheet = store.ui.sheet;
+    if (!sheet) return;
+    const parsed = parseAmountInput(el.value);
+    const amount = parsed == null ? 0 : parsed;
+    sheet.splitTouched = true;
+    sheet.splits = (sheet.splits || []).map((row) =>
+      row.memberId === el.dataset.id ? { ...row, amountMinor: amount } : row,
+    );
+    const exists = (sheet.splits || []).some((row) => row.memberId === el.dataset.id);
+    if (!exists) sheet.splits.push({ memberId: el.dataset.id, amountMinor: amount });
+    const totalBox = root.querySelector('[data-testid="split-diff"]');
+    const selectedIds = sheet.selectedIds || [];
+    const diff = sheet.amountMinor - sheet.splits.filter((s) => selectedIds.includes(s.memberId)).reduce((s, r) => s + r.amountMinor, 0);
+    const saveBtn = root.querySelector('[data-action="expense-save"]');
+    if (saveBtn) saveBtn.disabled = diff !== 0 || !selectedIds.length;
+    if (totalBox) {
+      totalBox.classList.toggle('is-warn', diff !== 0);
+      if (diff === 0) totalBox.textContent = t('perPerson', { amount: formatMoney(Math.round(sheet.amountMinor / Math.max(1, selectedIds.length)), sheet.currency) });
+      else if (diff > 0) totalBox.textContent = t('leftover', { amount: formatMoney(diff, sheet.currency) });
+      else totalBox.textContent = t('overflow', { amount: formatMoney(-diff, sheet.currency) });
+    }
+  }
+}
+
+function onChange(event) {
+  const el = event.target;
+  if (el.id === 'draft-base' || el.id === 'draft-local') readDraftFromDom();
+}
+
+function onSubmit(event) {
+  event.preventDefault();
+  const form = event.target.closest('[data-submit="create-trip"]');
+  if (!form) return;
+  const d = readDraftFromDom();
+  if (!d.name.trim()) {
+    toast(ru.needName);
+    return;
+  }
+  if (!d.members.length) {
+    toast(ru.needMembers);
+    return;
+  }
+  const created = newTrip(store, {
+    name: d.name.trim(),
+    startDate: d.startDate,
+    endDate: d.endDate,
+    baseCurrency: d.baseCurrency,
+    localCurrency: d.localCurrency,
+    members: d.members.map((m, i) => ({ id: `m${i + 1}`, name: m.name })),
+  });
+  created.nextMemberNum = created.members.length + 1;
+  store.ui.screen = 'trip';
+  store.ui.activeId = created.id;
+  store.ui.tab = 'home';
+  store.ui.createDraft = null;
+  store.ui.displayCurrency = created.localCurrency;
+  paint();
+  refreshRates(false);
+}
+
+async function onImportFile(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    pendingImport = parseImportJson(text);
+    store.ui.backupOpen = true;
+    store.ui.importAsk = { count: pendingImport.length };
+    paint();
+  } catch (err) {
+    toast(err.message || String(err));
+  }
+}
+
+root?.addEventListener('click', onClick);
+root?.addEventListener('input', onInput);
+root?.addEventListener('change', onChange);
+root?.addEventListener('submit', onSubmit);
+fileInput?.addEventListener('change', onImportFile);
+window.addEventListener('resize', syncChromeInsets);
+window.visualViewport?.addEventListener('resize', syncChromeInsets);
+window.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  if (store.ui.sheet || store.ui.backupOpen || store.ui.ratesOpen) {
+    closeOverlays();
+    paint();
+  }
+});
+
+window.splitMoneyTravel = {
+  reset() {
+    store = clearState();
+    store.ui = emptyUi();
+    paint();
+  },
+  getState() {
+    return store;
+  },
+  setState(next) {
+    store = next;
+    paint();
+  },
+  paint,
+  STORAGE_KEY,
+};
+
+store.ui.sheet = null;
+store.ui.backupOpen = false;
+store.ui.ratesOpen = false;
+paint();
