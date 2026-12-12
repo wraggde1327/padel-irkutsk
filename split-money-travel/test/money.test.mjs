@@ -8,6 +8,7 @@ import {
   formatMoney,
   nextDisplayCurrency,
   parseAmountInput,
+  amountInputText,
   quickCurrencyOrder,
   ratesWithSpread,
   secondaryDisplayCurrency,
@@ -26,6 +27,17 @@ test('parseAmountInput accepts spaces and comma', () => {
   assert.equal(parseAmountInput('10 000.25'), 1000025);
   assert.equal(parseAmountInput(''), null);
   assert.equal(parseAmountInput('abc'), null);
+  assert.equal(parseAmountInput('0.5'), 50);
+  assert.equal(parseAmountInput('0,5'), 50);
+  assert.equal(parseAmountInput('0.'), 0);
+  assert.equal(parseAmountInput('0,'), 0);
+});
+
+test('amountInputText leaves zero empty for placeholder', () => {
+  assert.equal(amountInputText(0), '');
+  assert.equal(amountInputText(null), '');
+  assert.equal(amountInputText(50), '0,5');
+  assert.match(amountInputText(480000), /4\s?800/);
 });
 
 test('toMinor rounds to cents', () => {

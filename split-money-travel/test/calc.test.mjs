@@ -606,7 +606,7 @@ test('запас на обмен увеличивает рублёвый дол�
   assert.equal(flat.consumedAll.n + flat.consumedAll.o, convertMinor(10000, 'THB', 'RUB', rates));
 });
 
-test('оплатил = касса + личные платежи, не доля в расходе', () => {
+test('оплатил из своих — без пополнения кассы', () => {
   const t = trip(
     [
       { type: OP.TOPUP, amountMinor: 80000, currency: 'RUB', contributorIds: ['n', 'o', 's', 'm'] },
@@ -627,11 +627,61 @@ test('оплатил = касса + личные платежи, не доля �
   );
   const { paidOut, paidPersonal, consumedAll, balances } = computeBalances(t, { RUB: 1 }, 'RUB');
   assert.equal(paidPersonal.n, 12000);
-  assert.equal(paidOut.n, 32000);
-  assert.equal(paidOut.o, 20000);
+  assert.equal(paidOut.n, 12000);
+  assert.equal(paidOut.o, 0);
   assert.equal(consumedAll.n, 3000);
   assert.equal(balances.n, 9000);
   assert.equal(balances.o, -3000);
+});
+
+test('пополнение кассы не считается расходом в балансах', () => {
+  const t = trip([{ type: OP.TOPUP, amountMinor: 8_000_000, currency: 'RUB', contributorIds: ['n', 'o', 's', 'm'] }]);
+  const summary = computeTrip(t, { RUB: 1 }, 'RUB');
+  for (const id of ['n', 'o', 's', 'm']) {
+    assert.equal(summary.consumedAll[id], 0);
+    assert.equal(summary.paidOut[id], 0);
+  }
+  assert.equal(summary.expenses.total, 0);
+  assert.equal(summary.pot.deposited, 8_000_000);
+  assert.equal(summary.pot.spent, 0);
+  assert.equal(summary.pot.remaining, 8_000_000);
+});
+
+test('итоги учитывают только потраченную кассу, не пополнение', () => {
+  const t = trip(
+    [
+      { type: OP.TOPUP, amountMinor: 8_000_000, currency: 'RUB', contributorIds: ['n', 'o', 's', 'm'] },
+      exp({
+        amount: 1_000_000,
+        currency: 'RUB',
+        account: ACCOUNT.SHARED,
+        splits: [
+          { memberId: 'n', amountMinor: 250000 },
+          { memberId: 'o', amountMinor: 250000 },
+          { memberId: 's', amountMinor: 250000 },
+          { memberId: 'm', amountMinor: 250000 },
+        ],
+      }),
+    ],
+    { fxSpreadPercent: 0, meId: 'n' },
+  );
+  const expenses = computeExpenses(t, { RUB: 1 }, 'RUB');
+  assert.equal(expenses.total, 1_000_000);
+  assert.equal(expenses.consumed.n, 250000);
+  assert.equal(expenses.consumed.o, 250000);
+  assert.equal(expenses.consumed.s, 250000);
+  assert.equal(expenses.consumed.m, 250000);
+  const fromPotSum = ['n', 'o', 's', 'm'].reduce((s, id) => s + (expenses.consumedFromPot[id] || 0), 0);
+  assert.equal(fromPotSum, 1_000_000);
+  const view = spendForViewer(t, expenses);
+  assert.equal(view.fromPot, 500000);
+  assert.equal(view.mine, 250000);
+  assert.notEqual(expenses.total, 8_000_000);
+  const pot = computePot(t, { RUB: 1 }, 'RUB');
+  assert.equal(pot.deposited, 8_000_000);
+  assert.equal(pot.spent, 1_000_000);
+  const summary = computeTrip(t, { RUB: 1 }, 'RUB');
+  assert.equal(summary.consumedAll.n, 250000);
 });
 
 test('когда все рассчитались, балансы в нуле', () => {

@@ -64,6 +64,7 @@ export const ru = {
   shared: 'Общая касса',
   personal: 'Личные счета',
   whoPays: 'Кто платит',
+  membersDot: 'Участники · {n}',
   whoPick: 'Выбрать',
   forSelfLong: 'За себя лично',
   whoPaid: 'Кто оплачивал',

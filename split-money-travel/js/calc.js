@@ -279,7 +279,7 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
   const balances = emptyLedger(members);
   const paidPersonal = emptyLedger(members);
   const paidOut = emptyLedger(members);
-  const consumedAll = emptyLedger(members);
+  const consumedAll = emptyLedger(members); // фактические расходы; пополнение кассы сюда не входит
   const consumedFromPot = emptyLedger(members);
   const owed = new Map();
   let potSpent = 0;
@@ -333,13 +333,6 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
           for (const row of shortSplits) add(balances, row.memberId, -row.amountMinor);
         }
       }
-    } else if (op.type === OP.TOPUP) {
-      const amount = opAmountIn(op, base, rubPerUnit);
-      const ids = (op.contributorIds && op.contributorIds.length ? op.contributorIds : members).filter((id) =>
-        members.includes(id),
-      );
-      const parts = splitEvenly(amount, ids.length ? ids : members);
-      for (const row of parts) add(paidOut, row.memberId, row.amountMinor);
     } else if (op.type === OP.LOAN) {
       const amount = opAmountIn(op, base, rubPerUnit);
       addOwed(owed, op.toId, op.fromId, amount);

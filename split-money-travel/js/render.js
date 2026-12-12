@@ -2,6 +2,7 @@ import { ACCOUNT, computeTrip, expensePayerIds, previewExpense, spendForViewer }
 import { icon, opIconName } from './icons.js';
 import { CATEGORIES, categoryById, ru, t } from './i18n.js';
 import {
+  amountInputText,
   convertMinor,
   CURRENCIES,
   displayCycle,
@@ -457,7 +458,7 @@ function whoOwesCard(trip, summary, display) {
 }
 
 function accountsTab(store, trip, summary, display) {
-  const membersOpen = store.ui.membersOpen === true;
+  const membersOpen = store.ui.sheet?.type === 'members' || store.ui.membersOpen === true;
   const eyebrow = `${esc(trip.name)} · ${esc(formatDateRange(trip.startDate, trip.endDate))}`;
   return `
     ${topBar({
@@ -490,7 +491,7 @@ function accountsTab(store, trip, summary, display) {
             .map((m) => {
               const value = summary.balances[m.id] || 0;
               const shown = summary.balancesDisplay[m.id] || 0;
-              const spent = summary.paidOut?.[m.id] || 0;
+              const spent = summary.consumedAll?.[m.id] || 0;
               const cls = shown > 0 ? 'is-plus' : shown < 0 ? 'is-minus' : '';
               const kind = shown > 0 ? ru.overpaid : shown < 0 ? ru.debt : ru.allSettled;
               return `
@@ -508,6 +509,7 @@ function accountsTab(store, trip, summary, display) {
                         align: 'end',
                         extraClass: 'paid-pair',
                         layout: 'slash',
+                        testid: 'balance-spent',
                       })}
                     </div>
                     <div class="balance-debt">
@@ -529,18 +531,6 @@ function accountsTab(store, trip, summary, display) {
             .join('')}
         </section>
         ${whoOwesCard(trip, summary, display)}
-        ${
-          membersOpen
-            ? `<section class="card" data-testid="members-card">
-          <div class="section-head tight">
-            <h2>${esc(ru.members)} · ${trip.members.length}</h2>
-            <button class="linkish" type="button" data-action="open-link">${esc(ru.linkAction)}</button>
-          </div>
-          ${memberRows(trip) || `<p class="muted">${esc(ru.needMembers)}</p>`}
-          <p class="muted small">Связи только визуальные: долги считаются у каждого отдельно.</p>
-        </section>`
-            : ''
-        }
       </div>
     </main>
   `;
@@ -801,8 +791,7 @@ function amountField(sheet, trip, { id = 'sheet-amount', menuOpen = false } = {}
 }
 
 function minorInput(valueMinor, action, id) {
-  const text = valueMinor ? String((valueMinor / 100).toLocaleString('ru-RU')).replace(/\u00a0/g, ' ') : '0';
-  return `<input class="split-input" inputmode="decimal" data-action="${esc(action)}" data-id="${esc(id)}" value="${esc(text)}" />`;
+  return `<input class="split-input" inputmode="decimal" data-action="${esc(action)}" data-id="${esc(id)}" value="${esc(amountInputText(valueMinor))}" placeholder="0" />`;
 }
 
 function potLeftForSheet(trip, sheet) {
@@ -901,6 +890,8 @@ function expenseSheet(trip, sheet, ccyMenu) {
   const splits = sheet.splits || [];
   const diff = splitDiff(total, splits);
   const whoMode = sheet.whoMode || (sheet.forSelf ? 'self' : 'all');
+  const whoCount =
+    whoMode === 'self' ? 1 : whoMode === 'all' ? trip.members.length : (sheet.selectedIds || []).length;
   const paidMode = sheet.paidMode || 'me';
   const coverCustom = Boolean(sheet.coverTouched);
   const potLeft = potLeftForSheet(trip, sheet);
@@ -963,7 +954,7 @@ function expenseSheet(trip, sheet, ccyMenu) {
       </div>
       <button class="linkish" type="button" data-action="expense-back">${esc(ru.edit)}</button>
     </div>
-    <p class="field-label" data-testid="who-for-label">${esc(ru.whoPays)}</p>
+    <p class="field-label" data-testid="who-for-label">${esc(t('membersDot', { n: whoCount }))}</p>
     <div class="toggle-triple" data-testid="who-mode">
       <button class="tog${whoMode === 'all' ? ' is-on' : ''}" type="button" data-action="sheet-who" data-id="all">${esc(ru.forAll)}</button>
       <button class="tog${whoMode === 'pick' ? ' is-on' : ''}" type="button" data-action="sheet-who" data-id="pick">${esc(ru.whoPick)}</button>
@@ -1059,6 +1050,22 @@ function expenseSheet(trip, sheet, ccyMenu) {
 
 function simpleOpSheet(trip, sheet, ccyMenu) {
   const editing = Boolean(sheet.editingId);
+  if (sheet.type === 'members') {
+    return `
+      <div class="sheet-head">
+        <h2>${esc(ru.members)} · ${trip.members.length}</h2>
+        <button class="icon-btn ghost" type="button" data-action="close-sheet" aria-label="${esc(ru.close)}">${icon('close', 16)}</button>
+      </div>
+      <div class="sheet-scroll" data-testid="members-sheet">
+        ${memberRows(trip) || `<p class="muted">${esc(ru.needMembers)}</p>`}
+        <p class="muted small">${esc(ru.linkHint)}</p>
+      </div>
+      <div class="sheet-footer">
+        <button class="btn btn-primary" type="button" data-action="open-member">${esc(ru.addMember)}</button>
+        <button class="btn btn-ghost" type="button" data-action="open-link">${esc(ru.linkAction)}</button>
+      </div>
+    `;
+  }
   if (sheet.type === 'topup') {
     return `
       <div class="sheet-head">
@@ -1105,7 +1112,7 @@ function simpleOpSheet(trip, sheet, ccyMenu) {
     const leftBase = formatMoney(sheet.remainingBase || 0, trip.baseCurrency);
     return `
       <div class="sheet-head">
-        <h2>${esc(ru.settleTitle)}</h2>
+        <h2 data-testid="settle-sheet">${esc(ru.settleTitle)}</h2>
         <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close', 16)}</button>
       </div>
       <p class="muted">${esc(memberName(trip, sheet.fromId))} возвращает ${esc(memberName(trip, sheet.toId))}</p>
@@ -1263,8 +1270,9 @@ function ratesSheet(trip) {
     <p class="muted">${esc(ru.ratesHint)}</p>
     ${codes
       .map((code) => {
-        const value = trip.rates.perRub[code] ?? '';
-        return `<label class="rate-row"><span>1 ${esc(code)} =</span><input class="input" data-rate-code="${esc(code)}" inputmode="decimal" value="${esc(String(value))}" /><span>₽</span></label>`;
+        const raw = trip.rates.perRub[code];
+        const text = raw == null || raw === '' || Number(raw) === 0 ? '' : String(raw);
+        return `<label class="rate-row"><span>1 ${esc(code)} =</span><input class="input" data-rate-code="${esc(code)}" inputmode="decimal" value="${esc(text)}" placeholder="0" /><span>₽</span></label>`;
       })
       .join('')}
     <button class="btn btn-primary" type="button" data-action="rates-save">${esc(ru.save)}</button>

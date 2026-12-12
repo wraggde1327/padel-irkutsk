@@ -19,6 +19,7 @@ import {
 import { buildExportPayload, downloadJson, exportFileName, parseImportJson } from './backup.js';
 import { ACCOUNT, computeTrip, expensePayerIds, OP } from './calc.js';
 import {
+  amountInputText,
   convertMinor,
   displayCycle,
   equalizeSelected,
@@ -38,6 +39,7 @@ import {
   keyboardAccessoryInset,
   keyboardInset,
   scrollDeltaToReveal,
+  sheetBottomPad,
   shouldBlockOverscroll,
 } from './viewport.js';
 
@@ -47,6 +49,7 @@ const CCY_HOLD_MS = 420;
 let store = loadState();
 let lastRouteKey = '';
 let lastSheetKey = '';
+let lastOverlayKind = '';
 let chromeObserver = null;
 let pendingImport = null;
 let ccyHold = null;
@@ -67,6 +70,13 @@ function overlayOpen() {
   return Boolean(store.ui.sheet || store.ui.backupOpen || store.ui.ratesOpen);
 }
 
+function overlayKind() {
+  if (store.ui.sheet) return store.ui.sheet.type;
+  if (store.ui.backupOpen) return 'backup';
+  if (store.ui.ratesOpen) return 'rates';
+  return '';
+}
+
 function lockDocumentScroll() {
   window.scrollTo(0, 0);
   document.documentElement.scrollTop = 0;
@@ -75,7 +85,7 @@ function lockDocumentScroll() {
 
 function readScrollState() {
   const page = document.getElementById('page-scroll');
-  const sheet = document.querySelector('.sheet-scroll') || document.querySelector('.picker-sheet');
+  const sheet = document.querySelector('.picker-sheet');
   return {
     page: page ? page.scrollTop : 0,
     sheet: sheet ? sheet.scrollTop : 0,
@@ -87,7 +97,7 @@ function restoreScroll(state, { keepPage, keepSheet }) {
     lockDocumentScroll();
     const page = document.getElementById('page-scroll');
     if (page) page.scrollTop = keepPage ? state.page : 0;
-    const sheet = document.querySelector('.sheet-scroll') || document.querySelector('.picker-sheet');
+    const sheet = document.querySelector('.picker-sheet');
     if (sheet && keepSheet) sheet.scrollTop = state.sheet;
   };
   apply();
@@ -112,11 +122,13 @@ function syncViewportChrome() {
     overlayOpen: overlayOpen() || document.documentElement.classList.contains('is-sheet-open'),
     innerHeight,
     visualHeight: visHeight,
+    restHeight: restVisualHeight,
   });
   const tabs = root.querySelector('.tabs');
   const botH = tabs ? Math.round(tabs.getBoundingClientRect().height) : 0;
   document.documentElement.classList.toggle('is-keyboard', kb >= 80);
   document.documentElement.style.setProperty('--kb-inset', `${kb}px`);
+  document.documentElement.style.setProperty('--kb-pad', `${sheetBottomPad(kb)}px`);
   document.documentElement.style.setProperty('--kb-accessory', `${accessory}px`);
   document.documentElement.style.setProperty('--vv-height', `${Math.round(visHeight)}px`);
   document.documentElement.style.setProperty('--vv-offset', `${Math.round(offsetTop)}px`);
@@ -142,7 +154,7 @@ function revealFocusedField() {
   const el = document.activeElement;
   if (!el || !el.matches?.('input, textarea, select')) return;
   const sheet = el.closest('.picker-sheet');
-  const scroller = el.closest('.sheet-scroll') || sheet || document.getElementById('page-scroll');
+  const scroller = sheet || document.getElementById('page-scroll');
   if (!scroller) {
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     return;
@@ -150,21 +162,17 @@ function revealFocusedField() {
   const vv = window.visualViewport;
   const viewTop = vv ? vv.offsetTop : 0;
   const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-  const accessory =
-    Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-accessory')) || 0;
-  const footer = sheet?.querySelector('.sheet-footer');
-  const footerTop = footer ? footer.getBoundingClientRect().top : viewBottom;
   const field = focusedFieldBox(el);
   const box = scroller.getBoundingClientRect();
   const delta = scrollDeltaToReveal({
     fieldTop: field.top,
     fieldBottom: field.bottom,
     scrollerTop: box.top,
-    scrollerBottom: Math.min(box.bottom, footerTop),
+    scrollerBottom: box.bottom,
     viewTop,
-    viewBottom: viewBottom - accessory,
+    viewBottom,
     padTop: 16,
-    padBottom: 28,
+    padBottom: 12,
   });
   if (delta) scroller.scrollTop += delta;
 }
@@ -182,11 +190,7 @@ function scheduleRevealFocusedField() {
 function sheetScrollerFromEvent(target) {
   const node = target instanceof Element ? target : target?.parentElement;
   if (!(node instanceof Element)) return null;
-  const inner = node.closest('.sheet-scroll');
-  if (inner) return inner;
-  const sheet = node.closest('.picker-sheet');
-  if (!sheet || sheet.querySelector('.sheet-scroll')) return null;
-  return sheet;
+  return node.closest('.picker-sheet');
 }
 
 function freezeBackgroundScroll(top) {
@@ -344,6 +348,17 @@ function closeOverlays() {
   store.ui.backupOpen = false;
   store.ui.ratesOpen = false;
   store.ui.importAsk = null;
+  store.ui.membersOpen = false;
+}
+
+function openMembersSheet() {
+  store.ui.sheet = { type: 'members' };
+  store.ui.membersOpen = true;
+}
+
+function finishSheet(fromMembers) {
+  closeOverlays();
+  if (fromMembers) openMembersSheet();
 }
 
 function ensureDraft() {
@@ -397,6 +412,8 @@ function descFromDom() {
 
 function paint() {
   if (!root) return;
+  sheetAmountFromDom();
+  descFromDom();
   const nextRoute = routeKey();
   const nextSheet = sheetKey();
   const keepPage = nextRoute === lastRouteKey;
@@ -408,6 +425,7 @@ function paint() {
   const restoreFocus = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
   const start = active && typeof active.selectionStart === 'number' ? active.selectionStart : null;
   const end = active && typeof active.selectionEnd === 'number' ? active.selectionEnd : null;
+  const liveValue = restoreFocus && active && typeof active.value === 'string' ? active.value : null;
   const action = active?.getAttribute?.('data-action');
   const dataId = active?.getAttribute?.('data-id');
   renderApp(root, store);
@@ -418,6 +436,16 @@ function paint() {
   const overlay = overlayOpen();
   document.documentElement.classList.toggle('is-sheet-open', overlay);
   document.body.classList.toggle('is-sheet-open', overlay);
+  const kind = overlayKind();
+  const overlayJustOpened = Boolean(kind) && kind !== lastOverlayKind;
+  lastOverlayKind = kind;
+  if (overlayJustOpened) {
+    const sheetEl = document.querySelector('.picker-sheet');
+    if (sheetEl) {
+      sheetEl.classList.add('is-entering');
+      sheetEl.addEventListener('animationend', () => sheetEl.classList.remove('is-entering'), { once: true });
+    }
+  }
   restoreScroll(savedScroll, { keepPage, keepSheet });
   const page = document.getElementById('page-scroll');
   if (overlay) {
@@ -433,6 +461,9 @@ function paint() {
       el = root.querySelector(`[data-action="${action}"][data-id="${dataId}"]`);
     }
     if (el && typeof el.focus === 'function') {
+      if (liveValue != null && el.tagName !== 'SELECT' && 'value' in el) {
+        el.value = liveValue;
+      }
       el.focus({ preventScroll: true });
       if (start != null && typeof el.setSelectionRange === 'function') {
         try {
@@ -530,7 +561,7 @@ function openExpense(op) {
       type: 'expense',
       step: 1,
       editingId: op.id,
-      amountText: String((op.amountMinor / 100).toLocaleString('ru-RU')).replace(/\u00a0/g, ' '),
+      amountText: amountInputText(op.amountMinor),
       amountMinor: op.amountMinor,
       currency: op.currency,
       category: op.category || 'food',
@@ -774,7 +805,7 @@ function openTopup(op) {
   store.ui.sheet = {
     type: 'topup',
     editingId: op?.id || null,
-    amountText: op ? String(op.amountMinor / 100) : '',
+    amountText: op ? amountInputText(op.amountMinor) : '',
     amountMinor: op?.amountMinor || 0,
     currency: op?.currency || t0.baseCurrency,
     description: op?.description || '',
@@ -813,7 +844,7 @@ function openLoan(op) {
   store.ui.sheet = {
     type: 'loan',
     editingId: op?.id || null,
-    amountText: op ? String(op.amountMinor / 100) : '',
+    amountText: op ? amountInputText(op.amountMinor) : '',
     amountMinor: op?.amountMinor || 0,
     currency: op?.currency || t0.localCurrency,
     description: op?.description || '',
@@ -872,7 +903,7 @@ function openSettle(fromId, toId) {
     remainingMinor: row.amountDisplay,
     remainingBase: row.amountMinor,
     displayCurrency: display,
-    amountText: String(row.amountDisplay / 100),
+    amountText: amountInputText(row.amountDisplay),
     amountMinor: row.amountDisplay,
     currency: display,
     error: '',
@@ -914,7 +945,7 @@ function openOp(op) {
       editingId: op.id,
       fromId: op.fromId,
       toId: op.toId,
-      amountText: String(op.amountMinor / 100),
+      amountText: amountInputText(op.amountMinor),
       amountMinor: op.amountMinor,
       currency: op.currency,
       remainingMinor: op.amountMinor,
@@ -1048,7 +1079,11 @@ function onClick(event) {
     return;
   }
   if (action === 'toggle-members') {
-    store.ui.membersOpen = store.ui.membersOpen !== true;
+    if (store.ui.sheet?.type === 'members') {
+      closeOverlays();
+    } else {
+      openMembersSheet();
+    }
     paint();
     return;
   }
@@ -1089,18 +1124,21 @@ function onClick(event) {
     return;
   }
   if (action === 'open-member') {
-    store.ui.sheet = { type: 'member', name: '', memberId: null, error: '' };
+    const fromMembers = store.ui.sheet?.type === 'members';
+    store.ui.sheet = { type: 'member', name: '', memberId: null, error: '', fromMembers };
     paint();
     return;
   }
   if (action === 'edit-member') {
     const m = trip()?.members.find((item) => item.id === btn.dataset.id);
-    store.ui.sheet = { type: 'member', name: m?.name || '', memberId: m?.id || null, error: '' };
+    const fromMembers = store.ui.sheet?.type === 'members';
+    store.ui.sheet = { type: 'member', name: m?.name || '', memberId: m?.id || null, error: '', fromMembers };
     paint();
     return;
   }
   if (action === 'open-link') {
-    store.ui.sheet = { type: 'link', linkIds: [], linkKind: 'couple', error: '' };
+    const fromMembers = store.ui.sheet?.type === 'members';
+    store.ui.sheet = { type: 'link', linkIds: [], linkKind: 'couple', error: '', fromMembers };
     paint();
     return;
   }
@@ -1126,7 +1164,7 @@ function onClick(event) {
     return;
   }
   if (action === 'close-sheet') {
-    closeOverlays();
+    finishSheet(Boolean(store.ui.sheet?.fromMembers));
     paint();
     return;
   }
@@ -1313,6 +1351,7 @@ function onClick(event) {
       paint();
       return;
     }
+    const fromMembers = Boolean(store.ui.sheet.fromMembers);
     if (store.ui.sheet.memberId) {
       const m = t0.members.find((item) => item.id === store.ui.sheet.memberId);
       if (m) m.name = name;
@@ -1321,7 +1360,7 @@ function onClick(event) {
       const added = addMember(t0, name);
       if (added && !t0.meId) t0.meId = added.id;
     }
-    closeOverlays();
+    finishSheet(fromMembers);
     toast(ru.toastSaved);
     return;
   }
@@ -1337,7 +1376,7 @@ function onClick(event) {
     t0.links = t0.links.filter((l) => !l.memberIds.includes(id));
     if (t0.meId === id) t0.meId = t0.members[0]?.id || null;
     touchTrip(t0);
-    closeOverlays();
+    finishSheet(Boolean(store.ui.sheet.fromMembers));
     toast(ru.toastDeleted);
     return;
   }
@@ -1361,8 +1400,9 @@ function onClick(event) {
       paint();
       return;
     }
+    const fromMembers = Boolean(store.ui.sheet.fromMembers);
     addLink(trip(), ids, store.ui.sheet.linkKind);
-    closeOverlays();
+    finishSheet(fromMembers);
     toast(ru.toastSaved);
     return;
   }

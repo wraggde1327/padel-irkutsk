@@ -26,6 +26,7 @@
   --cta-fg: #18181b;
   --dash: #d4d4d8;
   --kb-inset: 0px;
+  --kb-pad: 10px;
   --kb-accessory: 0px;
   --app-height: 100dvh;
   --vv-height: 100dvh;
@@ -1184,7 +1185,7 @@ button.tiny-pair.money-tap { min-height: 36px; }
   border-radius: 12px;
   padding: 3px;
 }
-.toggle-pair { grid-template-columns: 1fr 1fr; }
+.toggle-pair { grid-template-columns: 1fr 1fr; margin-bottom: 10px; }
 .toggle-triple {
   grid-template-columns: 1fr 1fr 1fr;
   margin-bottom: 10px;
@@ -1225,6 +1226,7 @@ button.tiny-pair.money-tap { min-height: 36px; }
   outline: none;
 }
 .split-input:focus { border-bottom-color: var(--fg); }
+.split-input::placeholder { color: var(--border); }
 .total-box {
   margin-top: 8px;
   padding: 10px 12px;
@@ -1243,6 +1245,8 @@ button.tiny-pair.money-tap { min-height: 36px; }
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
+  position: static;
+  flex: 0 0 auto;
 }
 .sheet-head h2 { margin: 0; font-size: 18px; }
 .rate-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 14px; font-weight: 600; }
@@ -1333,11 +1337,11 @@ html.is-sheet-open .tabs {
 }
 .picker-backdrop {
   position: fixed;
-  top: var(--vv-offset, 0px);
+  top: 0;
   left: 0;
   right: 0;
-  height: var(--vv-height, 100dvh);
-  bottom: auto;
+  bottom: 0;
+  height: auto;
   z-index: 40;
   display: flex;
   align-items: flex-end;
@@ -1345,30 +1349,38 @@ html.is-sheet-open .tabs {
   background: rgb(0 0 0 / 0.45);
   overscroll-behavior: none;
   touch-action: pan-y;
-  padding-bottom: calc(12px + var(--kb-accessory, 0px));
-  transition: height 0.18s ease, top 0.18s ease, padding-bottom 0.18s ease;
+  padding-bottom: var(--kb-pad, 10px);
+  transition: padding-bottom 0.24s ease-out;
 }
 .picker-backdrop.is-expense-sheet {
   padding-top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px)));
   align-items: stretch;
+}
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
 }
 .picker-sheet {
   width: 100%;
   max-width: 430px;
   max-height: min(92dvh, calc(100% - 8px));
   overflow-x: hidden;
-  overflow-y: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
   background: var(--card);
   border-radius: 20px 20px 16px 16px;
-  padding: 14px 16px calc(32px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 14px 24px calc(32px + var(--safe-bottom, env(safe-area-inset-bottom, 0px))) 16px;
   scroll-padding-top: 12px;
-  scroll-padding-bottom: 96px;
+  scroll-padding-bottom: 24px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.picker-sheet.is-entering {
+  animation: sheet-up 0.26s ease-out;
 }
 .picker-backdrop.is-expense-sheet .picker-sheet {
   height: 100%;
@@ -1376,26 +1388,21 @@ html.is-sheet-open .tabs {
   min-height: 0;
 }
 .sheet-scroll {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  overscroll-behavior-y: contain;
-  touch-action: pan-y;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding-bottom: 4px;
-  scroll-padding-top: 12px;
-  scroll-padding-bottom: 96px;
 }
 html.is-keyboard .picker-sheet {
-  padding-bottom: 12px;
+  padding-bottom: 8px;
+  max-height: calc(100% - 8px);
 }
-html.is-keyboard .sheet-scroll {
-  padding-bottom: 48px;
+@media (prefers-reduced-motion: reduce) {
+  .picker-sheet.is-entering { animation: none; }
+  .picker-backdrop { transition: none; }
 }
 .picker-sheet input,
 .picker-sheet textarea,
@@ -1405,18 +1412,13 @@ html.is-keyboard .sheet-scroll {
 }
 .sheet-footer {
   flex: 0 0 auto;
+  position: static;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding-top: 4px;
 }
-.picker-sheet:not(:has(.sheet-scroll)) {
-  overflow-y: auto;
-}
 .picker-sheet:has(.ccy-menu.is-open) {
-  overflow: visible;
-}
-.picker-sheet:has(.ccy-menu.is-open) .sheet-scroll {
   overflow: visible;
 }
 

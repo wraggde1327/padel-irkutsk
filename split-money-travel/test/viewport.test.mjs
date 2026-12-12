@@ -5,6 +5,7 @@ import {
   keyboardAccessoryInset,
   keyboardInset,
   scrollDeltaToReveal,
+  sheetBottomPad,
   shouldBlockOverscroll,
 } from '../js/viewport.js';
 
@@ -30,14 +31,11 @@ describe('keyboardInset', () => {
 });
 
 describe('keyboardAccessoryInset', () => {
-  it('is 0 when the keyboard is closed', () => {
+  it('is always 0: visualViewport already accounts for Safari accessories', () => {
     assert.equal(keyboardAccessoryInset(0), 0);
     assert.equal(keyboardAccessoryInset(40), 0);
-  });
-
-  it('reserves space for Safari ^v✓ and suggestions when the keyboard is up', () => {
-    assert.equal(keyboardAccessoryInset(80), 72);
-    assert.equal(keyboardAccessoryInset(340), 72);
+    assert.equal(keyboardAccessoryInset(80), 0);
+    assert.equal(keyboardAccessoryInset(340), 0);
   });
 });
 
@@ -46,8 +44,27 @@ describe('appFrameHeight', () => {
     assert.equal(appFrameHeight({ overlayOpen: true, innerHeight: 844, visualHeight: 500 }), 844);
   });
 
+  it('keeps rest height if innerHeight already shrank with the keyboard', () => {
+    assert.equal(
+      appFrameHeight({ overlayOpen: true, innerHeight: 400, visualHeight: 400, restHeight: 844 }),
+      844,
+    );
+  });
+
   it('follows visual viewport when the page itself is focused', () => {
     assert.equal(appFrameHeight({ overlayOpen: false, innerHeight: 844, visualHeight: 500 }), 500);
+  });
+});
+
+describe('sheetBottomPad', () => {
+  it('is only the comfort gap when the keyboard is closed', () => {
+    assert.equal(sheetBottomPad(0), 10);
+    assert.equal(sheetBottomPad(0, 8), 8);
+  });
+
+  it('adds keyboard inset plus 8–12px, without extra accessory', () => {
+    assert.equal(sheetBottomPad(444), 454);
+    assert.equal(sheetBottomPad(340, 10), 350);
   });
 });
 

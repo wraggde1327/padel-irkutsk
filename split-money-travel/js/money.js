@@ -155,6 +155,13 @@ export function parseAmountInput(raw) {
   return Math.round(n * 100);
 }
 
+/** Текст числового поля: пусто при 0, иначе локализованная сумма без валюты. */
+export function amountInputText(minor) {
+  const n = Math.round(Number(minor) || 0);
+  if (!n) return '';
+  return String((n / 100).toLocaleString('ru-RU')).replace(/\u00a0/g, ' ');
+}
+
 export function formatGrouped(major, { fractionDigits = null } = {}) {
   const n = Number(major) || 0;
   const abs = Math.abs(n);
