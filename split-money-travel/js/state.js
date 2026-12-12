@@ -1,5 +1,5 @@
 import { defaultRates } from './currency.js';
-import { FALLBACK_RUB_PER_UNIT } from './money.js';
+import { DEFAULT_FX_SPREAD_PERCENT, FALLBACK_RUB_PER_UNIT, normalizeCycleExtras } from './money.js';
 import { OP } from './calc.js';
 
 export const STORAGE_KEY = 'split-money-travel-v1';
@@ -22,6 +22,9 @@ export function emptyUi() {
     sheet: null,
     historyOpenId: null,
     expensesOpen: true,
+    membersOpen: false,
+    displayCurrency: null,
+    ccyMenu: null,
     confirmDeleteId: null,
     importAsk: null,
     backupOpen: false,
@@ -39,7 +42,10 @@ export function emptyTrip() {
     endDate: '',
     baseCurrency: 'RUB',
     localCurrency: 'THB',
+    fxSpreadPercent: DEFAULT_FX_SPREAD_PERCENT,
+    cycleExtraCodes: [],
     members: [],
+    meId: null,
     links: [],
     operations: [],
     rates: defaultRates(),
@@ -93,8 +99,23 @@ export function normalizeOp(raw, fallbackId) {
     description: typeof raw?.description === 'string' ? raw.description : '',
     category: typeof raw?.category === 'string' ? raw.category : 'other',
     account: raw?.account === 'personal' ? 'personal' : 'shared',
-    payerId: typeof raw?.payerId === 'string' ? raw.payerId : null,
+    payerId: typeof raw?.payerId === 'string' ? raw.payerId : Array.isArray(raw?.payerIds) ? raw.payerIds[0] || null : null,
+    payerIds: Array.isArray(raw?.payerIds)
+      ? raw.payerIds.filter((id) => typeof id === 'string' && id)
+      : typeof raw?.payerId === 'string' && raw.payerId
+        ? [raw.payerId]
+        : [],
     splits,
+    paidShares: Array.isArray(raw?.paidShares)
+      ? raw.paidShares
+          .filter((row) => row && typeof row.memberId === 'string' && row.memberId)
+          .map((row) => ({ memberId: row.memberId, amountMinor: Math.round(Number(row.amountMinor) || 0) }))
+      : [],
+    coverShares: Array.isArray(raw?.coverShares)
+      ? raw.coverShares
+          .filter((row) => row && typeof row.memberId === 'string' && row.memberId)
+          .map((row) => ({ memberId: row.memberId, amountMinor: Math.round(Number(row.amountMinor) || 0) }))
+      : [],
     contributorIds: Array.isArray(raw?.contributorIds) ? raw.contributorIds.filter((id) => typeof id === 'string') : [],
     fromId: typeof raw?.fromId === 'string' ? raw.fromId : null,
     toId: typeof raw?.toId === 'string' ? raw.toId : null,
@@ -135,7 +156,14 @@ export function normalizeTrip(raw, fallbackId = 'trip1') {
     endDate: typeof raw?.endDate === 'string' ? raw.endDate : '',
     baseCurrency: typeof raw?.baseCurrency === 'string' ? raw.baseCurrency : 'RUB',
     localCurrency: typeof raw?.localCurrency === 'string' ? raw.localCurrency : 'THB',
+    fxSpreadPercent: (() => {
+      const n = Number(raw?.fxSpreadPercent);
+      if (!Number.isFinite(n)) return DEFAULT_FX_SPREAD_PERCENT;
+      return Math.min(20, Math.max(0, n));
+    })(),
+    cycleExtraCodes: normalizeCycleExtras(raw?.cycleExtraCodes),
     members,
+    meId: typeof raw?.meId === 'string' && members.some((m) => m.id === raw.meId) ? raw.meId : members[0]?.id || null,
     links,
     operations,
     rates: {
@@ -206,6 +234,7 @@ export function saveState(state, storage = globalThis.localStorage) {
     copy.ui.backupOpen = false;
     copy.ui.ratesOpen = false;
     copy.ui.sheet = null;
+    copy.ui.ccyMenu = null;
     copy.ui.historyOpenId = null;
     copy.ui.confirmDeleteId = null;
     copy.ui.ratesStatus = '';
@@ -238,7 +267,12 @@ export function newTrip(store, fields = {}, now = new Date()) {
     endDate: fields.endDate || '',
     baseCurrency: fields.baseCurrency || 'RUB',
     localCurrency: fields.localCurrency || 'THB',
+    fxSpreadPercent: Number.isFinite(Number(fields.fxSpreadPercent))
+      ? Number(fields.fxSpreadPercent)
+      : DEFAULT_FX_SPREAD_PERCENT,
+    cycleExtraCodes: normalizeCycleExtras(fields.cycleExtraCodes),
     members: Array.isArray(fields.members) ? fields.members : [],
+    meId: typeof fields.meId === 'string' ? fields.meId : null,
     rates: fields.rates || defaultRates(now),
     createdAt: nowIso(now),
     updatedAt: nowIso(now),
@@ -249,6 +283,7 @@ export function newTrip(store, fields = {}, now = new Date()) {
       return found ? Math.max(n, Number(found[1])) : n;
     }, 0);
     trip.nextMemberNum = Math.max(trip.nextMemberNum, max + 1);
+    if (!trip.meId || !trip.members.some((m) => m.id === trip.meId)) trip.meId = trip.members[0].id;
   }
   store.trips.push(trip);
   return trip;
@@ -339,9 +374,11 @@ export function applyImport(store, imported, mode, now = new Date()) {
 
 export function memberUsed(trip, memberId) {
   if ((trip.operations || []).some((op) => {
-    if (op.payerId === memberId || op.fromId === memberId || op.toId === memberId) return true;
+    if (op.payerId === memberId || (op.payerIds || []).includes(memberId) || op.fromId === memberId || op.toId === memberId) return true;
     if ((op.contributorIds || []).includes(memberId)) return true;
     if ((op.splits || []).some((row) => row.memberId === memberId)) return true;
+    if ((op.paidShares || []).some((row) => row.memberId === memberId)) return true;
+    if ((op.coverShares || []).some((row) => row.memberId === memberId)) return true;
     return false;
   })) return true;
   return false;

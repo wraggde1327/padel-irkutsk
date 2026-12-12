@@ -2,12 +2,18 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   convertMinor,
+  displayCycle,
   equalizeSelected,
   formatMoney,
+  nextDisplayCurrency,
   parseAmountInput,
+  quickCurrencyOrder,
+  ratesWithSpread,
+  secondaryDisplayCurrency,
   splitDiff,
   splitEvenly,
   splitsBalanced,
+  scaleSplits,
   splitsForMembers,
   splitsSum,
   toMinor,
@@ -70,6 +76,48 @@ test('splitDiff leftover and overflow', () => {
   assert.equal(splitDiff(1000, [{ amountMinor: 400 }, { amountMinor: 400 }]), 200);
   assert.equal(splitDiff(1000, [{ amountMinor: 600 }, { amountMinor: 500 }]), -100);
   assert.equal(splitDiff(1000, [{ amountMinor: 500 }, { amountMinor: 500 }]), 0);
+});
+
+test('scaleSplits keeps proportions and total', () => {
+  const out = scaleSplits(
+    [
+      { memberId: 'a', amountMinor: 3000 },
+      { memberId: 'b', amountMinor: 3000 },
+      { memberId: 'c', amountMinor: 3000 },
+      { memberId: 'd', amountMinor: 3000 },
+    ],
+    4000,
+  );
+  assert.equal(splitsSum(out), 4000);
+  assert.ok(out.every((row) => row.amountMinor === 1000));
+});
+
+test('currency icons: home, trip, USD, EUR without dupes', () => {
+  assert.deepEqual(quickCurrencyOrder('RUB', 'THB'), ['RUB', 'THB', 'USD', 'EUR']);
+  assert.deepEqual(quickCurrencyOrder('USD', 'EUR'), ['USD', 'EUR']);
+  assert.deepEqual(quickCurrencyOrder('CNY', 'CNY'), ['CNY', 'USD', 'EUR']);
+});
+
+test('click cycle defaults to home + trip + USD, extras after', () => {
+  assert.deepEqual(displayCycle('RUB', 'THB', []), ['RUB', 'THB', 'USD']);
+  assert.deepEqual(displayCycle('RUB', 'THB', ['EUR']), ['RUB', 'THB', 'USD', 'EUR']);
+  assert.equal(nextDisplayCurrency('RUB', ['RUB', 'THB', 'USD']), 'THB');
+  assert.equal(nextDisplayCurrency('USD', ['RUB', 'THB', 'USD']), 'RUB');
+});
+
+test('secondary line: trip under home, home under anything else', () => {
+  assert.equal(secondaryDisplayCurrency('RUB', 'RUB', 'THB'), 'THB');
+  assert.equal(secondaryDisplayCurrency('THB', 'RUB', 'THB'), 'RUB');
+  assert.equal(secondaryDisplayCurrency('USD', 'RUB', 'THB'), 'RUB');
+  assert.equal(secondaryDisplayCurrency('RUB', 'RUB', 'RUB'), null);
+});
+
+test('spread makes foreign currency cost more rubles', () => {
+  const cb = { RUB: 1, THB: 2.6, USD: 80 };
+  const view = ratesWithSpread(cb, 3);
+  assert.equal(convertMinor(10000, 'THB', 'RUB', cb), 26000);
+  assert.equal(convertMinor(10000, 'THB', 'RUB', view), 26780);
+  assert.ok(convertMinor(10000, 'RUB', 'THB', view) < convertMinor(10000, 'RUB', 'THB', cb));
 });
 
 test('Поровну restores equal shares', () => {

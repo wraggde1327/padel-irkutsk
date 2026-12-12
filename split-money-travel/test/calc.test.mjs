@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ACCOUNT, computeBalances, computePot, computeTrip, minTransfers, OP } from '../js/calc.js';
+import { ACCOUNT, computeBalances, computePot, computeTrip, minTransfers, OP, previewExpense } from '../js/calc.js';
 import { convertMinor } from '../js/money.js';
 
 const rates = { RUB: 1, THB: 2.6, USD: 80 };
@@ -22,13 +22,16 @@ function trip(ops, extra = {}) {
   };
 }
 
-function exp({ amount, currency = 'THB', account = 'shared', payerId = null, splits, category = 'food', description = '' }) {
+function exp({ amount, currency = 'THB', account = 'shared', payerId = null, payerIds, paidShares, coverShares, splits, category = 'food', description = '' }) {
   return {
     type: OP.EXPENSE,
     amountMinor: amount,
     currency,
     account,
     payerId,
+    payerIds,
+    paidShares,
+    coverShares,
     splits,
     category,
     description,
@@ -78,7 +81,7 @@ test('оплата с общака за всех поровну → долги 0
   assert.equal(minTransfers(balances).length, 0);
 });
 
-test('оплата с общака только за часть участников уравнивается', () => {
+test('оплата с кассы не за всех: личных долгов нет, кто не ходил consumed 0', () => {
   const two = {
     baseCurrency: 'RUB',
     members: [
@@ -95,14 +98,127 @@ test('оплата с общака только за часть участник
       }),
     ],
   };
-  const { balances } = computeBalances(two, { RUB: 1 }, 'RUB');
-  assert.equal(balances.a, -2000);
-  assert.equal(balances.b, 2000);
-  const transfers = minTransfers(balances);
-  assert.equal(transfers.length, 1);
-  assert.equal(transfers[0].fromId, 'a');
-  assert.equal(transfers[0].toId, 'b');
-  assert.equal(transfers[0].amountMinor, 2000);
+  const { balances, consumedAll } = computeBalances(two, { RUB: 1 }, 'RUB');
+  assert.equal(balances.a, 0);
+  assert.equal(balances.b, 0);
+  assert.equal(consumedAll.a, 4000);
+  assert.equal(consumedAll.b, 0);
+  assert.equal(minTransfers(balances).length, 0);
+});
+
+test('не все участвовали: кто не ходил, в расходе 0', () => {
+  const t = trip([
+    exp({
+      amount: 4000,
+      currency: 'RUB',
+      account: 'shared',
+      splits: [
+        { memberId: 'n', amountMinor: 2000 },
+        { memberId: 'o', amountMinor: 2000 },
+      ],
+    }),
+  ]);
+  const { balances, consumedAll } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(consumedAll.s, 0);
+  assert.equal(consumedAll.m, 0);
+  assert.equal(consumedAll.n, 2000);
+  assert.equal(balances.n, 0);
+  assert.equal(balances.s, 0);
+});
+
+test('сходили все, заплатили двое: остальные должны долю', () => {
+  const t = trip([
+    exp({
+      amount: 12000,
+      currency: 'RUB',
+      account: ACCOUNT.PERSONAL,
+      payerIds: ['n', 'o'],
+      splits: [
+        { memberId: 'n', amountMinor: 3000 },
+        { memberId: 'o', amountMinor: 3000 },
+        { memberId: 's', amountMinor: 3000 },
+        { memberId: 'm', amountMinor: 3000 },
+      ],
+    }),
+  ]);
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(balances.n, 3000);
+  assert.equal(balances.o, 3000);
+  assert.equal(balances.s, -3000);
+  assert.equal(balances.m, -3000);
+});
+
+test('внёс 0, но был: доля всё равно вешается', () => {
+  const t = trip([
+    exp({
+      amount: 12000,
+      currency: 'RUB',
+      account: ACCOUNT.PERSONAL,
+      paidShares: [
+        { memberId: 'n', amountMinor: 12000 },
+        { memberId: 'o', amountMinor: 0 },
+        { memberId: 's', amountMinor: 0 },
+        { memberId: 'm', amountMinor: 0 },
+      ],
+      splits: [
+        { memberId: 'n', amountMinor: 3000 },
+        { memberId: 'o', amountMinor: 3000 },
+        { memberId: 's', amountMinor: 3000 },
+        { memberId: 'm', amountMinor: 3000 },
+      ],
+    }),
+  ]);
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(balances.n, 9000);
+  assert.equal(balances.o, -3000);
+  assert.equal(balances.s, -3000);
+  assert.equal(balances.m, -3000);
+});
+
+test('кассы не хватает: доплата из своих только на недостачу', () => {
+  const t = trip([
+    { type: OP.TOPUP, amountMinor: 8000, currency: 'RUB', contributorIds: ['n', 'o', 's', 'm'] },
+    exp({
+      amount: 12000,
+      currency: 'RUB',
+      account: 'shared',
+      coverShares: [{ memberId: 'n', amountMinor: 4000 }],
+      splits: [
+        { memberId: 'n', amountMinor: 3000 },
+        { memberId: 'o', amountMinor: 3000 },
+        { memberId: 's', amountMinor: 3000 },
+        { memberId: 'm', amountMinor: 3000 },
+      ],
+    }),
+  ]);
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  const pot = computePot(t, { RUB: 1 }, 'RUB');
+  assert.equal(pot.spent, 8000);
+  assert.equal(pot.remaining, 0);
+  assert.equal(balances.n, 3000);
+  assert.equal(balances.o, -1000);
+  assert.equal(balances.s, -1000);
+  assert.equal(balances.m, -1000);
+});
+
+test('сверка: я за всех, остальные в минусе', () => {
+  const preview = previewExpense(
+    {
+      amountMinor: 4800,
+      account: ACCOUNT.PERSONAL,
+      paidShares: [{ memberId: 'n', amountMinor: 4800 }],
+      splits: [
+        { memberId: 'n', amountMinor: 1200 },
+        { memberId: 'o', amountMinor: 1200 },
+        { memberId: 's', amountMinor: 1200 },
+        { memberId: 'm', amountMinor: 1200 },
+      ],
+    },
+    ['n', 'o', 's', 'm'],
+  );
+  assert.equal(preview.deltas.n, 3600);
+  assert.equal(preview.deltas.o, -1200);
+  assert.equal(preview.paid.o, 0);
 });
 
 test('личная оплата за других: они должны плательщику свои доли', () => {
@@ -130,17 +246,115 @@ test('личная оплата за других: они должны плат�
 });
 
 test('долг «А взял у Б» и частичный возврат', () => {
-  const t = trip([
-    { type: OP.LOAN, amountMinor: 200000, currency: 'THB', fromId: 'o', toId: 's' },
-    { type: OP.SETTLEMENT, amountMinor: 50000, currency: 'THB', fromId: 's', toId: 'o' },
-  ]);
+  const t = trip(
+    [
+      { type: OP.LOAN, amountMinor: 200000, currency: 'THB', fromId: 'o', toId: 's' },
+      { type: OP.SETTLEMENT, amountMinor: 50000, currency: 'THB', fromId: 's', toId: 'o' },
+    ],
+    { fxSpreadPercent: 0 },
+  );
   const { balances } = computeBalances(t, rates, 'RUB');
   const remainThb = convertMinor(balances.o, 'RUB', 'THB', rates);
   assert.equal(remainThb, 150000);
   assert.equal(balances.s, -balances.o);
-  const transfers = minTransfers(balances);
-  assert.equal(transfers[0].fromId, 's');
-  assert.equal(transfers[0].toId, 'o');
+  const summary = computeTrip(t, rates, 'THB');
+  assert.equal(summary.transfers.length, 1);
+  assert.equal(summary.transfers[0].fromId, 's');
+  assert.equal(summary.transfers[0].toId, 'o');
+  assert.equal(summary.transfers[0].amountDisplay, 150000);
+});
+
+test('заём не уходит на третьего: Алена дала Никите, Саня должен Никите', () => {
+  const t = {
+    baseCurrency: 'RUB',
+    localCurrency: 'RUB',
+    fxSpreadPercent: 0,
+    members: [
+      { id: 'a', name: 'Алена' },
+      { id: 'n', name: 'Никита' },
+      { id: 's', name: 'Саня' },
+    ],
+    operations: [
+      { type: OP.LOAN, amountMinor: 100000, currency: 'RUB', fromId: 'a', toId: 'n' },
+      exp({
+        amount: 100000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        payerId: 'n',
+        splits: [
+          { memberId: 'n', amountMinor: 0 },
+          { memberId: 's', amountMinor: 100000 },
+        ],
+      }),
+    ],
+    rates: { perRub: { RUB: 1 } },
+  };
+  const summary = computeTrip(t, { RUB: 1 }, 'RUB');
+  const pairs = summary.transfers.map((row) => `${row.fromId}->${row.toId}:${row.amountMinor}`).sort();
+  assert.deepEqual(pairs, ['n->a:100000', 's->n:100000']);
+  assert.equal(
+    summary.transfers.some((row) => row.fromId === 's' && row.toId === 'a'),
+    false,
+  );
+  assert.equal(summary.balances.a, 100000);
+  assert.equal(summary.balances.n, 0);
+  assert.equal(summary.balances.s, -100000);
+});
+
+test('возврат гасит только свою пару; чужой расходный долг остаётся', () => {
+  const t = trip(
+    [
+      { type: OP.LOAN, amountMinor: 10000, currency: 'RUB', fromId: 'o', toId: 'n' },
+      exp({
+        amount: 4000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        payerId: 's',
+        splits: [
+          { memberId: 's', amountMinor: 0 },
+          { memberId: 'm', amountMinor: 4000 },
+        ],
+      }),
+      { type: OP.SETTLEMENT, amountMinor: 10000, currency: 'RUB', fromId: 'n', toId: 'o' },
+    ],
+    { fxSpreadPercent: 0 },
+  );
+  const summary = computeTrip(t, { RUB: 1 }, 'RUB');
+  assert.equal(summary.transfers.length, 1);
+  assert.equal(summary.transfers[0].fromId, 'm');
+  assert.equal(summary.transfers[0].toId, 's');
+  assert.equal(summary.transfers[0].amountMinor, 4000);
+});
+
+test('два займа одной пары складываются, встречные гасятся', () => {
+  const t = trip(
+    [
+      { type: OP.LOAN, amountMinor: 5000, currency: 'RUB', fromId: 'n', toId: 's' },
+      { type: OP.LOAN, amountMinor: 3000, currency: 'RUB', fromId: 'n', toId: 's' },
+      { type: OP.LOAN, amountMinor: 2000, currency: 'RUB', fromId: 's', toId: 'n' },
+    ],
+    { fxSpreadPercent: 0 },
+  );
+  const summary = computeTrip(t, { RUB: 1 }, 'RUB');
+  assert.equal(summary.transfers.length, 1);
+  assert.equal(summary.transfers[0].fromId, 's');
+  assert.equal(summary.transfers[0].toId, 'n');
+  assert.equal(summary.transfers[0].amountMinor, 6000);
+});
+
+test('переплата по займу уходит в расходный нетто', () => {
+  const t = trip(
+    [
+      { type: OP.LOAN, amountMinor: 5000, currency: 'RUB', fromId: 'n', toId: 's' },
+      { type: OP.SETTLEMENT, amountMinor: 8000, currency: 'RUB', fromId: 's', toId: 'n' },
+    ],
+    { fxSpreadPercent: 0 },
+  );
+  const summary = computeTrip(t, { RUB: 1 }, 'RUB');
+  assert.equal(summary.transfers.length, 1);
+  assert.equal(summary.transfers[0].fromId, 'n');
+  assert.equal(summary.transfers[0].toId, 's');
+  assert.equal(summary.transfers[0].amountMinor, 3000);
 });
 
 test('связи пары не сливают балансы — расчёт личный', () => {
@@ -197,30 +411,56 @@ test('смешанный сценарий: общак + личное + долг,
   const summary = computeTrip(t, rates, 'THB');
   const sumBal = Object.values(summary.balances).reduce((s, n) => s + n, 0);
   assert.equal(sumBal, 0);
+  const loanRow = summary.transfers.find((row) => row.fromId === 's' && row.toId === 'o');
+  assert.ok(loanRow, 'заём Саша → Оля должен остаться парой');
+  assert.ok(loanRow.amountMinor > 0);
   const paid = summary.transfers.reduce((s, r) => s + r.amountMinor, 0);
   const positive = Object.values(summary.balances).filter((n) => n > 0).reduce((s, n) => s + n, 0);
-  assert.equal(paid, positive);
+  assert.ok(paid >= positive);
   assert.ok(summary.expenses.total > 0);
   assert.ok(summary.pot.remaining < summary.pot.deposited);
 });
 
 test('конвертация отображения итогов THB ↔ RUB', () => {
-  const t = trip([
-    exp({
-      amount: 7200000,
-      account: ACCOUNT.PERSONAL,
-      payerId: 'n',
-      splits: [
-        { memberId: 'n', amountMinor: 1800000 },
-        { memberId: 'o', amountMinor: 1800000 },
-        { memberId: 's', amountMinor: 1800000 },
-        { memberId: 'm', amountMinor: 1800000 },
-      ],
-    }),
-  ]);
+  const t = trip(
+    [
+      exp({
+        amount: 7200000,
+        account: ACCOUNT.PERSONAL,
+        payerId: 'n',
+        splits: [
+          { memberId: 'n', amountMinor: 1800000 },
+          { memberId: 'o', amountMinor: 1800000 },
+          { memberId: 's', amountMinor: 1800000 },
+          { memberId: 'm', amountMinor: 1800000 },
+        ],
+      }),
+    ],
+    { fxSpreadPercent: 0 },
+  );
   const thb = computeTrip(t, rates, 'THB');
   const rub = computeTrip(t, rates, 'RUB');
   assert.equal(thb.expenses.total, 7_200_000);
   assert.equal(rub.expenses.total, convertMinor(7_200_000, 'THB', 'RUB', rates));
   assert.equal(rub.expenses.total, 18_720_000);
+});
+
+test('запас на обмен увеличивает рублёвый долг кредитору', () => {
+  const ops = [
+    exp({
+      amount: 10000,
+      currency: 'THB',
+      account: ACCOUNT.PERSONAL,
+      payerId: 'n',
+      splits: [
+        { memberId: 'n', amountMinor: 5000 },
+        { memberId: 'o', amountMinor: 5000 },
+      ],
+    }),
+  ];
+  const flat = computeTrip(trip(ops, { fxSpreadPercent: 0 }), rates, 'RUB');
+  const buffered = computeTrip(trip(ops, { fxSpreadPercent: 3 }), rates, 'RUB');
+  assert.ok(buffered.balances.n > flat.balances.n);
+  assert.ok(buffered.balances.o < flat.balances.o);
+  assert.equal(flat.consumedAll.n + flat.consumedAll.o, convertMinor(10000, 'THB', 'RUB', rates));
 });

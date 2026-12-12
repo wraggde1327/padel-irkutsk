@@ -17,8 +17,19 @@ import {
   updateOperation,
 } from './state.js';
 import { buildExportPayload, downloadJson, exportFileName, parseImportJson } from './backup.js';
-import { ACCOUNT, computeTrip, OP } from './calc.js';
-import { convertMinor, equalizeSelected, formatMoney, parseAmountInput, splitsForMembers } from './money.js';
+import { ACCOUNT, computeTrip, expensePayerIds, OP } from './calc.js';
+import {
+  convertMinor,
+  displayCycle,
+  equalizeSelected,
+  formatMoney,
+  nextDisplayCurrency,
+  parseAmountInput,
+  splitEvenly,
+  splitsForMembers,
+  splitsSum,
+  tripSpreadPercent,
+} from './money.js';
 import { loadRates } from './currency.js';
 import { ru, t } from './i18n.js';
 
@@ -72,6 +83,14 @@ function trip() {
   return activeTrip(store);
 }
 
+function displayOf(t0 = trip()) {
+  if (!t0) return 'RUB';
+  const cycle = displayCycle(t0.baseCurrency, t0.localCurrency, t0.cycleExtraCodes);
+  const cur = store.ui.displayCurrency;
+  if (cur && cycle.includes(cur)) return cur;
+  return t0.baseCurrency || cycle[0];
+}
+
 function toast(message) {
   store.ui.toast = message;
   paint();
@@ -101,6 +120,7 @@ function ensureDraft() {
       localCurrency: 'THB',
       members: [],
       memberInput: '',
+      meId: null,
       nextId: 1,
     };
   }
@@ -156,6 +176,7 @@ function paint() {
   renderApp(root, store);
   watchChromeInsets();
   persist();
+  const contextChanged = paintKey !== lastPaintKey;
   lastPaintKey = paintKey;
   const overlay = Boolean(store.ui.sheet || store.ui.backupOpen || store.ui.ratesOpen);
   document.documentElement.classList.toggle('is-sheet-open', overlay);
@@ -176,6 +197,14 @@ function paint() {
         }
       }
     }
+  } else if (contextChanged) {
+    const amount = document.getElementById('sheet-amount');
+    const sheet = store.ui.sheet;
+    const focusAmount =
+      amount &&
+      sheet &&
+      (sheet.type !== 'expense' || Number(sheet.step) === 1);
+    if (focusAmount) amount.focus({ preventScroll: true });
   }
   updateLiveHints();
 }
@@ -191,7 +220,9 @@ function updateLiveHints() {
     if (parsed > 0 && sheet.currency !== t0.baseCurrency) {
       const conv = convertMinor(parsed, sheet.currency, t0.baseCurrency, t0.rates.perRub);
       const rate = t0.rates.perRub[sheet.currency];
-      hint.textContent = `≈ ${(conv / 100).toLocaleString('ru-RU')} ${t0.baseCurrency} · курс 1 ${sheet.currency} = ${rate} ${t0.baseCurrency === 'RUB' ? '₽' : t0.baseCurrency}`;
+      const spread = tripSpreadPercent(t0);
+      const extra = spread ? ` · +${spread}% ${ru.spreadTitle.toLowerCase()}` : '';
+      hint.textContent = `≈ ${(conv / 100).toLocaleString('ru-RU')} ${t0.baseCurrency} · ${ru.spreadCbr} 1 ${sheet.currency} = ${rate} ${t0.baseCurrency === 'RUB' ? '₽' : t0.baseCurrency}${extra}`;
     } else hint.textContent = '';
   }
   const settleHint = document.getElementById('settle-hint');
@@ -204,11 +235,25 @@ function updateLiveHints() {
   }
 }
 
+function tripMeId(t0 = trip()) {
+  if (t0?.meId && t0.members.some((m) => m.id === t0.meId)) return t0.meId;
+  return t0?.members[0]?.id || null;
+}
+
+function mePaysAll(total, memberIds, meId) {
+  const ids = [...new Set([...(meId ? [meId] : []), ...(memberIds || [])])];
+  if (!ids.length) return [];
+  const payer = meId && ids.includes(meId) ? meId : ids[0];
+  return ids.map((id) => ({ memberId: id, amountMinor: id === payer ? total : 0 }));
+}
+
 function openExpense(op) {
   const t0 = trip();
   if (!t0) return;
   const members = t0.members.map((m) => m.id);
+  const me = tripMeId(t0);
   if (op) {
+    const payerIds = expensePayerIds(op);
     store.ui.sheet = {
       type: 'expense',
       step: 1,
@@ -219,10 +264,16 @@ function openExpense(op) {
       category: op.category || 'food',
       description: op.description || '',
       account: op.account || ACCOUNT.SHARED,
-      payerId: op.payerId,
+      payerId: payerIds[0] || null,
+      payerIds,
       selectedIds: (op.splits || []).map((s) => s.memberId),
       splits: (op.splits || []).map((s) => ({ ...s })),
       splitTouched: true,
+      paidShares: (op.paidShares || []).map((s) => ({ ...s })),
+      paidTouched: Boolean(op.paidShares?.length),
+      paidEqual: false,
+      coverShares: (op.coverShares || []).map((s) => ({ ...s })),
+      coverTouched: Boolean(op.coverShares?.length),
       error: '',
     };
   } else {
@@ -237,10 +288,16 @@ function openExpense(op) {
       category: 'food',
       description: '',
       account: ACCOUNT.SHARED,
-      payerId: t0.members[0]?.id || null,
+      payerId: me,
+      payerIds: me ? [me] : [],
       selectedIds: [...members],
       splits: eq.splits,
       splitTouched: false,
+      paidShares: mePaysAll(0, members, me),
+      paidTouched: false,
+      paidEqual: false,
+      coverShares: mePaysAll(0, members, me),
+      coverTouched: false,
       error: '',
     };
   }
@@ -255,6 +312,56 @@ function refreshExpenseSplits() {
     sheet.splits = next.splits;
   } else {
     sheet.splits = equalizeSelected(sheet.amountMinor, sheet.selectedIds).splits;
+  }
+  refreshPaidShares();
+  refreshCoverShares();
+}
+
+function refreshPaidShares() {
+  const sheet = store.ui.sheet;
+  if (!sheet || sheet.type !== 'expense') return;
+  const total = Math.round(Number(sheet.amountMinor) || 0);
+  const selected = sheet.selectedIds || [];
+  const me = tripMeId();
+  const ids = [...new Set([...(me ? [me] : []), ...selected])];
+  if (sheet.paidTouched) {
+    sheet.paidShares = splitsForMembers(total, ids, sheet.paidShares).splits;
+  } else if (sheet.paidEqual) {
+    sheet.paidShares = splitEvenly(total, selected.length ? selected : ids);
+  } else {
+    sheet.paidShares = mePaysAll(total, ids, me);
+  }
+  sheet.payerIds = (sheet.paidShares || []).filter((row) => row.amountMinor > 0).map((row) => row.memberId);
+  sheet.payerId = sheet.payerIds[0] || null;
+}
+
+function refreshCoverShares() {
+  const sheet = store.ui.sheet;
+  if (!sheet || sheet.type !== 'expense') return;
+  const t0 = trip();
+  if (!t0) return;
+  const summary = computeTrip(t0, t0.rates.perRub, t0.baseCurrency);
+  let remainingBase = summary.pot.remaining;
+  if (sheet.editingId) {
+    const op = t0.operations.find((item) => item.id === sheet.editingId);
+    if (op && op.account !== ACCOUNT.PERSONAL) {
+      const cover = splitsSum(op.coverShares || []);
+      remainingBase += convertMinor(Math.max(0, op.amountMinor - cover), op.currency, t0.baseCurrency, t0.rates.perRub);
+    }
+  }
+  const potLeft = convertMinor(remainingBase, t0.baseCurrency, sheet.currency, t0.rates.perRub);
+  const shortfall = Math.max(0, Math.round(Number(sheet.amountMinor) || 0) - potLeft);
+  sheet.shortfallMinor = shortfall;
+  const me = tripMeId(t0);
+  const ids = t0.members.map((m) => m.id);
+  if (!shortfall) {
+    sheet.coverShares = [];
+    return;
+  }
+  if (sheet.coverTouched) {
+    sheet.coverShares = splitsForMembers(shortfall, ids, sheet.coverShares).splits;
+  } else {
+    sheet.coverShares = mePaysAll(shortfall, ids, me);
   }
 }
 
@@ -274,12 +381,18 @@ function saveExpense() {
     paint();
     return;
   }
-  if (sheet.account === ACCOUNT.PERSONAL && !sheet.payerId) {
-    sheet.error = ru.pickPayer;
+  refreshExpenseSplits();
+  const payerIds = sheet.account === ACCOUNT.PERSONAL ? (sheet.paidShares || []).filter((row) => row.amountMinor > 0).map((row) => row.memberId) : [];
+  if (sheet.account === ACCOUNT.PERSONAL && splitsSum(sheet.paidShares || []) !== sheet.amountMinor) {
+    sheet.error = ru.splitsOff;
     paint();
     return;
   }
-  refreshExpenseSplits();
+  if (sheet.account !== ACCOUNT.PERSONAL && splitsSum(sheet.coverShares || []) !== (sheet.shortfallMinor || 0)) {
+    sheet.error = ru.splitsOff;
+    paint();
+    return;
+  }
   if (!sheet.splits || sheet.splits.reduce((s, r) => s + r.amountMinor, 0) !== sheet.amountMinor) {
     sheet.error = ru.splitsOff;
     paint();
@@ -292,7 +405,10 @@ function saveExpense() {
     description: sheet.description || '',
     category: sheet.category,
     account: sheet.account,
-    payerId: sheet.account === ACCOUNT.PERSONAL ? sheet.payerId : null,
+    payerId: payerIds[0] || null,
+    payerIds,
+    paidShares: sheet.account === ACCOUNT.PERSONAL ? sheet.paidShares || [] : [],
+    coverShares: sheet.account === ACCOUNT.PERSONAL ? [] : (sheet.coverShares || []).filter((row) => row.amountMinor),
     splits: sheet.splits,
   };
   if (sheet.editingId) updateOperation(t0, sheet.editingId, payload);
@@ -394,7 +510,7 @@ function saveLoan() {
 function openSettle(fromId, toId) {
   const t0 = trip();
   if (!t0) return;
-  const display = store.ui.displayCurrency || t0.localCurrency;
+  const display = displayOf(t0);
   const summary = computeTrip(t0, t0.rates.perRub, display);
   const row = summary.transfers.find((item) => item.fromId === fromId && item.toId === toId);
   if (!row) return;
@@ -517,7 +633,7 @@ function onClick(event) {
     store.ui.screen = 'trip';
     store.ui.activeId = btn.dataset.id;
     store.ui.tab = 'home';
-    store.ui.displayCurrency = trip()?.localCurrency;
+    store.ui.displayCurrency = trip()?.baseCurrency;
     closeOverlays();
     paint();
     refreshRates(false);
@@ -544,6 +660,11 @@ function onClick(event) {
     if (op) openOp(op);
     return;
   }
+  if (action === 'focus-amount') {
+    const amount = document.getElementById('sheet-amount');
+    if (amount && event.target !== amount) amount.focus();
+    return;
+  }
   if (action === 'open-expense') {
     openExpense();
     return;
@@ -557,7 +678,48 @@ function onClick(event) {
     return;
   }
   if (action === 'open-settings') {
-    store.ui.sheet = { type: 'settings' };
+    const t0 = trip();
+    store.ui.sheet = {
+      type: 'settings',
+      cycleExtraCodes: [...(t0?.cycleExtraCodes || [])],
+      fxSpreadPercent: tripSpreadPercent(t0),
+    };
+    paint();
+    return;
+  }
+  if (action === 'toggle-members') {
+    store.ui.membersOpen = store.ui.membersOpen !== true;
+    paint();
+    return;
+  }
+  if (action === 'cycle-display') {
+    const t0 = trip();
+    if (!t0) return;
+    const cycle = displayCycle(t0.baseCurrency, t0.localCurrency, t0.cycleExtraCodes);
+    store.ui.displayCurrency = nextDisplayCurrency(displayOf(t0), cycle);
+    paint();
+    return;
+  }
+  if (action === 'toggle-ccy-menu') {
+    const id = btn.dataset.menu || 'display';
+    store.ui.ccyMenu = store.ui.ccyMenu === id ? null : id;
+    paint();
+    return;
+  }
+  if (action === 'set-spread') {
+    if (store.ui.sheet?.type === 'settings') {
+      store.ui.sheet.fxSpreadPercent = Number(btn.dataset.id) || 0;
+      paint();
+    }
+    return;
+  }
+  if (action === 'cycle-extra') {
+    if (store.ui.sheet?.type !== 'settings') return;
+    const code = btn.dataset.code;
+    const set = new Set(store.ui.sheet.cycleExtraCodes || []);
+    if (set.has(code)) set.delete(code);
+    else set.add(code);
+    store.ui.sheet.cycleExtraCodes = [...set];
     paint();
     return;
   }
@@ -606,6 +768,7 @@ function onClick(event) {
   if (action === 'sheet-currency') {
     sheetAmountFromDom();
     store.ui.sheet.currency = btn.dataset.code;
+    store.ui.ccyMenu = null;
     paint();
     return;
   }
@@ -636,11 +799,60 @@ function onClick(event) {
   }
   if (action === 'sheet-account') {
     store.ui.sheet.account = btn.dataset.id;
+    store.ui.sheet.paidTouched = false;
+    store.ui.sheet.paidEqual = false;
+    store.ui.sheet.coverTouched = false;
+    refreshExpenseSplits();
+    paint();
+    return;
+  }
+  if (action === 'sheet-paid-me') {
+    store.ui.sheet.paidTouched = false;
+    store.ui.sheet.paidEqual = false;
+    refreshPaidShares();
+    paint();
+    return;
+  }
+  if (action === 'sheet-paid-equal') {
+    store.ui.sheet.paidTouched = false;
+    store.ui.sheet.paidEqual = true;
+    refreshPaidShares();
+    paint();
+    return;
+  }
+  if (action === 'sheet-cover-me') {
+    store.ui.sheet.coverTouched = false;
+    refreshCoverShares();
+    paint();
+    return;
+  }
+  if (action === 'sheet-cover-equal') {
+    store.ui.sheet.coverTouched = false;
+    const t0 = trip();
+    const shortfall = store.ui.sheet.shortfallMinor || 0;
+    store.ui.sheet.coverShares = splitEvenly(shortfall, (t0?.members || []).map((m) => m.id));
+    store.ui.sheet.coverTouched = true;
+    paint();
+    return;
+  }
+  if (action === 'sheet-toggle-payer') {
+    const set = new Set(store.ui.sheet.payerIds || []);
+    if (set.has(btn.dataset.id)) set.delete(btn.dataset.id);
+    else set.add(btn.dataset.id);
+    store.ui.sheet.payerIds = [...set];
+    store.ui.sheet.payerId = store.ui.sheet.payerIds[0] || null;
+    store.ui.sheet.paidEqual = true;
+    store.ui.sheet.paidTouched = false;
+    refreshPaidShares();
     paint();
     return;
   }
   if (action === 'sheet-payer') {
+    store.ui.sheet.payerIds = [btn.dataset.id];
     store.ui.sheet.payerId = btn.dataset.id;
+    store.ui.sheet.paidTouched = false;
+    store.ui.sheet.paidEqual = false;
+    refreshPaidShares();
     paint();
     return;
   }
@@ -663,6 +875,12 @@ function onClick(event) {
   }
   if (action === 'sheet-equalize') {
     store.ui.sheet.splitTouched = false;
+    refreshExpenseSplits();
+    paint();
+    return;
+  }
+  if (action === 'sheet-split-mode') {
+    store.ui.sheet.splitTouched = btn.dataset.id === 'custom';
     refreshExpenseSplits();
     paint();
     return;
@@ -693,11 +911,21 @@ function onClick(event) {
   }
   if (action === 'set-display') {
     store.ui.displayCurrency = btn.dataset.code;
+    store.ui.ccyMenu = null;
     paint();
     return;
   }
   if (action === 'refresh-rates') {
     refreshRates(true);
+    return;
+  }
+  if (action === 'set-me') {
+    const t0 = trip();
+    if (t0 && btn.dataset.id) {
+      t0.meId = btn.dataset.id;
+      touchTrip(t0);
+    }
+    paint();
     return;
   }
   if (action === 'member-save') {
@@ -712,7 +940,10 @@ function onClick(event) {
       const m = t0.members.find((item) => item.id === store.ui.sheet.memberId);
       if (m) m.name = name;
       touchTrip(t0);
-    } else addMember(t0, name);
+    } else {
+      const added = addMember(t0, name);
+      if (added && !t0.meId) t0.meId = added.id;
+    }
     closeOverlays();
     toast(ru.toastSaved);
     return;
@@ -727,6 +958,7 @@ function onClick(event) {
     }
     t0.members = t0.members.filter((m) => m.id !== id);
     t0.links = t0.links.filter((l) => !l.memberIds.includes(id));
+    if (t0.meId === id) t0.meId = t0.members[0]?.id || null;
     touchTrip(t0);
     closeOverlays();
     toast(ru.toastDeleted);
@@ -771,6 +1003,13 @@ function onClick(event) {
     t0.endDate = document.getElementById('set-end')?.value || '';
     t0.baseCurrency = document.getElementById('set-base')?.value || t0.baseCurrency;
     t0.localCurrency = document.getElementById('set-local')?.value || t0.localCurrency;
+    const sheet = store.ui.sheet || {};
+    t0.fxSpreadPercent = Number.isFinite(Number(sheet.fxSpreadPercent))
+      ? Number(sheet.fxSpreadPercent)
+      : tripSpreadPercent(t0);
+    t0.cycleExtraCodes = Array.isArray(sheet.cycleExtraCodes) ? sheet.cycleExtraCodes : t0.cycleExtraCodes;
+    const cycle = displayCycle(t0.baseCurrency, t0.localCurrency, t0.cycleExtraCodes);
+    if (!cycle.includes(store.ui.displayCurrency)) store.ui.displayCurrency = t0.baseCurrency;
     touchTrip(t0);
     closeOverlays();
     toast(ru.toastSaved);
@@ -816,14 +1055,23 @@ function onClick(event) {
     const d = readDraftFromDom();
     const name = (d.memberInput || '').trim();
     if (!name) return;
-    d.members.push({ id: `tmp${d.nextId++}`, name });
+    const id = `tmp${d.nextId++}`;
+    d.members.push({ id, name });
     d.memberInput = '';
+    if (!d.meId) d.meId = id;
     paint();
     return;
   }
   if (action === 'draft-remove-member') {
     const d = readDraftFromDom();
     d.members = d.members.filter((m) => m.id !== btn.dataset.id);
+    if (d.meId === btn.dataset.id) d.meId = d.members[0]?.id || null;
+    paint();
+    return;
+  }
+  if (action === 'draft-me') {
+    const d = readDraftFromDom();
+    d.meId = btn.dataset.id;
     paint();
     return;
   }
@@ -855,6 +1103,7 @@ function onClick(event) {
 
 function onInput(event) {
   const el = event.target;
+  if (el && el.isConnected === false) return;
   if (el.id === 'draft-name' || el.id === 'draft-start' || el.id === 'draft-end' || el.id === 'draft-member') {
     readDraftFromDom();
     return;
@@ -865,21 +1114,36 @@ function onInput(event) {
     updateLiveHints();
     return;
   }
-  if (el.dataset.action === 'sheet-split') {
+  if (el.dataset.action === 'sheet-split' || el.dataset.action === 'sheet-paid' || el.dataset.action === 'sheet-cover') {
     const sheet = store.ui.sheet;
     if (!sheet) return;
     const parsed = parseAmountInput(el.value);
     const amount = parsed == null ? 0 : parsed;
-    sheet.splitTouched = true;
-    sheet.splits = (sheet.splits || []).map((row) =>
-      row.memberId === el.dataset.id ? { ...row, amountMinor: amount } : row,
-    );
-    const exists = (sheet.splits || []).some((row) => row.memberId === el.dataset.id);
-    if (!exists) sheet.splits.push({ memberId: el.dataset.id, amountMinor: amount });
+    const id = el.dataset.id;
+    const writeList = (key, touchedKey) => {
+      sheet[touchedKey] = true;
+      sheet[key] = (sheet[key] || []).map((row) => (row.memberId === id ? { ...row, amountMinor: amount } : row));
+      if (!(sheet[key] || []).some((row) => row.memberId === id)) sheet[key].push({ memberId: id, amountMinor: amount });
+      return splitsSum(sheet[key]);
+    };
+    let target = sheet.amountMinor;
+    let sum = 0;
+    if (el.dataset.action === 'sheet-split') {
+      sheet.splitTouched = true;
+      sum = writeList('splits', 'splitTouched');
+      const selectedIds = sheet.selectedIds || [];
+      sum = (sheet.splits || []).filter((s) => selectedIds.includes(s.memberId)).reduce((s, r) => s + r.amountMinor, 0);
+    } else if (el.dataset.action === 'sheet-paid') {
+      sheet.paidEqual = false;
+      sum = writeList('paidShares', 'paidTouched');
+    } else {
+      sum = writeList('coverShares', 'coverTouched');
+      target = sheet.shortfallMinor || 0;
+    }
+    const diff = target - sum;
     const totalBox = root.querySelector('[data-testid="split-diff"]');
-    const selectedIds = sheet.selectedIds || [];
-    const diff = sheet.amountMinor - sheet.splits.filter((s) => selectedIds.includes(s.memberId)).reduce((s, r) => s + r.amountMinor, 0);
     const saveBtn = root.querySelector('[data-action="expense-save"]');
+    const selectedIds = sheet.selectedIds || [];
     if (saveBtn) saveBtn.disabled = diff !== 0 || !selectedIds.length;
     if (totalBox) {
       totalBox.classList.toggle('is-warn', diff !== 0);
@@ -915,13 +1179,17 @@ function onSubmit(event) {
     baseCurrency: d.baseCurrency,
     localCurrency: d.localCurrency,
     members: d.members.map((m, i) => ({ id: `m${i + 1}`, name: m.name })),
+    meId: (() => {
+      const idx = d.members.findIndex((m) => m.id === d.meId);
+      return idx >= 0 ? `m${idx + 1}` : d.members[0] ? 'm1' : null;
+    })(),
   });
   created.nextMemberNum = created.members.length + 1;
   store.ui.screen = 'trip';
   store.ui.activeId = created.id;
   store.ui.tab = 'home';
   store.ui.createDraft = null;
-  store.ui.displayCurrency = created.localCurrency;
+  store.ui.displayCurrency = created.baseCurrency;
   paint();
   refreshRates(false);
 }
