@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   convertMinor,
+  currencySymbol,
   displayCycle,
   equalizeSelected,
   formatMoney,
@@ -96,6 +97,13 @@ test('currency icons: home, trip, USD, EUR without dupes', () => {
   assert.deepEqual(quickCurrencyOrder('RUB', 'THB'), ['RUB', 'THB', 'USD', 'EUR']);
   assert.deepEqual(quickCurrencyOrder('USD', 'EUR'), ['USD', 'EUR']);
   assert.deepEqual(quickCurrencyOrder('CNY', 'CNY'), ['CNY', 'USD', 'EUR']);
+});
+
+test('yuan uses 元, yen keeps ¥', () => {
+  assert.equal(currencySymbol('CNY'), '元');
+  assert.equal(currencySymbol('JPY'), '¥');
+  assert.match(formatMoney(10000, 'CNY'), /元/);
+  assert.equal(formatMoney(10000, 'CNY').includes('CN¥'), false);
 });
 
 test('click cycle defaults to home + trip + USD, extras after', () => {
