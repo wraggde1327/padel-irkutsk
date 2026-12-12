@@ -1,5 +1,5 @@
 /* Версия кэша = cache-bust. При релизе подними вместе с ?v= в index.html. */
-const VERSION = '1.0.12';
+const VERSION = '1.0.13';
 const CACHE = `split-money-travel-v${VERSION}`;
 const ASSETS = [
   './',

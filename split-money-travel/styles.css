@@ -1341,7 +1341,7 @@ html.is-sheet-open .tabs {
   justify-content: center;
   background: rgb(0 0 0 / 0.45);
   overscroll-behavior: none;
-  touch-action: none;
+  touch-action: pan-y;
   padding-bottom: 12px;
   transition: bottom 0.18s ease;
 }
