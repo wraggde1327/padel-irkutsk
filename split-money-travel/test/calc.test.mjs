@@ -246,17 +246,115 @@ test('личная оплата за других: они должны плат�
 });
 
 test('долг «А взял у Б» и частичный возврат', () => {
-  const t = trip([
-    { type: OP.LOAN, amountMinor: 200000, currency: 'THB', fromId: 'o', toId: 's' },
-    { type: OP.SETTLEMENT, amountMinor: 50000, currency: 'THB', fromId: 's', toId: 'o' },
-  ]);
+  const t = trip(
+    [
+      { type: OP.LOAN, amountMinor: 200000, currency: 'THB', fromId: 'o', toId: 's' },
+      { type: OP.SETTLEMENT, amountMinor: 50000, currency: 'THB', fromId: 's', toId: 'o' },
+    ],
+    { fxSpreadPercent: 0 },
+  );
   const { balances } = computeBalances(t, rates, 'RUB');
   const remainThb = convertMinor(balances.o, 'RUB', 'THB', rates);
   assert.equal(remainThb, 150000);
   assert.equal(balances.s, -balances.o);
-  const transfers = minTransfers(balances);
-  assert.equal(transfers[0].fromId, 's');
-  assert.equal(transfers[0].toId, 'o');
+  const summary = computeTrip(t, rates, 'THB');
+  assert.equal(summary.transfers.length, 1);
+  assert.equal(summary.transfers[0].fromId, 's');
+  assert.equal(summary.transfers[0].toId, 'o');
+  assert.equal(summary.transfers[0].amountDisplay, 150000);
+});
+
+test('заём не уходит на третьего: Алена дала Никите, Саня должен Никите', () => {
+  const t = {
+    baseCurrency: 'RUB',
+    localCurrency: 'RUB',
+    fxSpreadPercent: 0,
+    members: [
+      { id: 'a', name: 'Алена' },
+      { id: 'n', name: 'Никита' },
+      { id: 's', name: 'Саня' },
+    ],
+    operations: [
+      { type: OP.LOAN, amountMinor: 100000, currency: 'RUB', fromId: 'a', toId: 'n' },
+      exp({
+        amount: 100000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        payerId: 'n',
+        splits: [
+          { memberId: 'n', amountMinor: 0 },
+          { memberId: 's', amountMinor: 100000 },
+        ],
+      }),
+    ],
+    rates: { perRub: { RUB: 1 } },
+  };
+  const summary = computeTrip(t, { RUB: 1 }, 'RUB');
+  const pairs = summary.transfers.map((row) => `${row.fromId}->${row.toId}:${row.amountMinor}`).sort();
+  assert.deepEqual(pairs, ['n->a:100000', 's->n:100000']);
+  assert.equal(
+    summary.transfers.some((row) => row.fromId === 's' && row.toId === 'a'),
+    false,
+  );
+  assert.equal(summary.balances.a, 100000);
+  assert.equal(summary.balances.n, 0);
+  assert.equal(summary.balances.s, -100000);
+});
+
+test('возврат гасит только свою пару; чужой расходный долг остаётся', () => {
+  const t = trip(
+    [
+      { type: OP.LOAN, amountMinor: 10000, currency: 'RUB', fromId: 'o', toId: 'n' },
+      exp({
+        amount: 4000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        payerId: 's',
+        splits: [
+          { memberId: 's', amountMinor: 0 },
+          { memberId: 'm', amountMinor: 4000 },
+        ],
+      }),
+      { type: OP.SETTLEMENT, amountMinor: 10000, currency: 'RUB', fromId: 'n', toId: 'o' },
+    ],
+    { fxSpreadPercent: 0 },
+  );
+  const summary = computeTrip(t, { RUB: 1 }, 'RUB');
+  assert.equal(summary.transfers.length, 1);
+  assert.equal(summary.transfers[0].fromId, 'm');
+  assert.equal(summary.transfers[0].toId, 's');
+  assert.equal(summary.transfers[0].amountMinor, 4000);
+});
+
+test('два займа одной пары складываются, встречные гасятся', () => {
+  const t = trip(
+    [
+      { type: OP.LOAN, amountMinor: 5000, currency: 'RUB', fromId: 'n', toId: 's' },
+      { type: OP.LOAN, amountMinor: 3000, currency: 'RUB', fromId: 'n', toId: 's' },
+      { type: OP.LOAN, amountMinor: 2000, currency: 'RUB', fromId: 's', toId: 'n' },
+    ],
+    { fxSpreadPercent: 0 },
+  );
+  const summary = computeTrip(t, { RUB: 1 }, 'RUB');
+  assert.equal(summary.transfers.length, 1);
+  assert.equal(summary.transfers[0].fromId, 's');
+  assert.equal(summary.transfers[0].toId, 'n');
+  assert.equal(summary.transfers[0].amountMinor, 6000);
+});
+
+test('переплата по займу уходит в расходный нетто', () => {
+  const t = trip(
+    [
+      { type: OP.LOAN, amountMinor: 5000, currency: 'RUB', fromId: 'n', toId: 's' },
+      { type: OP.SETTLEMENT, amountMinor: 8000, currency: 'RUB', fromId: 's', toId: 'n' },
+    ],
+    { fxSpreadPercent: 0 },
+  );
+  const summary = computeTrip(t, { RUB: 1 }, 'RUB');
+  assert.equal(summary.transfers.length, 1);
+  assert.equal(summary.transfers[0].fromId, 'n');
+  assert.equal(summary.transfers[0].toId, 's');
+  assert.equal(summary.transfers[0].amountMinor, 3000);
 });
 
 test('связи пары не сливают балансы — расчёт личный', () => {
@@ -313,9 +411,12 @@ test('смешанный сценарий: общак + личное + долг,
   const summary = computeTrip(t, rates, 'THB');
   const sumBal = Object.values(summary.balances).reduce((s, n) => s + n, 0);
   assert.equal(sumBal, 0);
+  const loanRow = summary.transfers.find((row) => row.fromId === 's' && row.toId === 'o');
+  assert.ok(loanRow, 'заём Саша → Оля должен остаться парой');
+  assert.ok(loanRow.amountMinor > 0);
   const paid = summary.transfers.reduce((s, r) => s + r.amountMinor, 0);
   const positive = Object.values(summary.balances).filter((n) => n > 0).reduce((s, n) => s + n, 0);
-  assert.equal(paid, positive);
+  assert.ok(paid >= positive);
   assert.ok(summary.expenses.total > 0);
   assert.ok(summary.pot.remaining < summary.pot.deposited);
 });

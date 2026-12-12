@@ -27,6 +27,61 @@ function add(map, id, delta) {
   map[id] = (map[id] || 0) + delta;
 }
 
+function pairKey(fromId, toId) {
+  return `${fromId}\0${toId}`;
+}
+
+/** fromId должен toId. Встречный долг той же пары гасится, третьих не трогаем. */
+function addOwed(owed, fromId, toId, amount) {
+  const n = Math.round(Number(amount) || 0);
+  if (!fromId || !toId || fromId === toId || !n) return;
+  const rev = pairKey(toId, fromId);
+  const revHave = owed.get(rev) || 0;
+  if (revHave > 0) {
+    if (revHave >= n) {
+      owed.set(rev, revHave - n);
+      return;
+    }
+    owed.set(rev, 0);
+    amount = n - revHave;
+  } else {
+    amount = n;
+  }
+  const k = pairKey(fromId, toId);
+  owed.set(k, (owed.get(k) || 0) + amount);
+}
+
+function takeOwed(owed, fromId, toId, amount) {
+  const n = Math.round(Number(amount) || 0);
+  if (!fromId || !toId || fromId === toId || n <= 0) return n;
+  const k = pairKey(fromId, toId);
+  const have = owed.get(k) || 0;
+  const use = Math.min(have, n);
+  if (use) owed.set(k, have - use);
+  return n - use;
+}
+
+function owedToPairs(owed) {
+  const pairs = [];
+  for (const [k, amount] of owed) {
+    const n = Math.round(Number(amount) || 0);
+    if (n <= 0) continue;
+    const [fromId, toId] = k.split('\0');
+    pairs.push({ fromId, toId, amountMinor: n });
+  }
+  pairs.sort((a, b) => b.amountMinor - a.amountMinor || String(a.fromId).localeCompare(String(b.fromId)));
+  return pairs;
+}
+
+/** Сложить переводы; встречные у одной пары взаимозачёт, чужих людей не склеиваем. */
+export function mergeDirected(rows) {
+  const owed = new Map();
+  for (const row of rows || []) {
+    addOwed(owed, row.fromId, row.toId, row.amountMinor);
+  }
+  return owedToPairs(owed);
+}
+
 /**
  * Каждая операция переводится в валюту `base` (минорные единицы).
  * Связи пар/семей на расчёт не влияют — только личные балансы.
@@ -131,8 +186,8 @@ export function computeExpenses(trip, rubPerUnit, displayCurrency) {
  * - личная оплата: paid − consumed; внёс 0, но был — всё равно доля (минус);
  * - оплата с кассы: личных долгов нет, кто не ходил в расчёт не входит;
  * - кассы не хватило: доплата из своих даёт Splitwise только на недостачу;
- * - долг A у B: A− B+;
- * - возврат A→B уменьшает долг A.
+ * - долг: кто взял (to) должен тому, у кого взял (from); пару не проводим через третьего;
+ * - возврат A→B сначала гасит долг A у B, остаток идёт в расходный нетто.
  */
 export function computeBalances(trip, rubPerUnit, baseCurrency) {
   const base = baseCurrency || trip.baseCurrency || 'RUB';
@@ -141,6 +196,7 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
   const paidPersonal = emptyLedger(members);
   const consumedAll = emptyLedger(members);
   const consumedFromPot = emptyLedger(members);
+  const owed = new Map();
   let potSpent = 0;
 
   for (const op of trip.operations || []) {
@@ -192,17 +248,35 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
       }
     } else if (op.type === OP.LOAN) {
       const amount = opAmountIn(op, base, rubPerUnit);
-      add(balances, op.fromId, amount);
-      add(balances, op.toId, -amount);
+      addOwed(owed, op.toId, op.fromId, amount);
     } else if (op.type === OP.SETTLEMENT) {
       const amount = opAmountIn(op, base, rubPerUnit);
-      add(balances, op.fromId, amount);
-      add(balances, op.toId, -amount);
+      const leftover = takeOwed(owed, op.fromId, op.toId, amount);
+      if (leftover) {
+        add(balances, op.fromId, leftover);
+        add(balances, op.toId, -leftover);
+      }
     }
   }
 
   settleRounding(balances);
-  return { balances, paidPersonal, consumedAll, consumedFromPot, potSpent, currency: base };
+  const expenseBalances = { ...balances };
+  const loanPairs = owedToPairs(owed);
+  for (const row of loanPairs) {
+    add(balances, row.fromId, -row.amountMinor);
+    add(balances, row.toId, row.amountMinor);
+  }
+  settleRounding(balances);
+  return {
+    balances,
+    expenseBalances,
+    loanPairs,
+    paidPersonal,
+    consumedAll,
+    consumedFromPot,
+    potSpent,
+    currency: base,
+  };
 }
 
 /** Сверка одного расхода в валюте операции: внёс, доля, плюс/минус. */
@@ -277,8 +351,8 @@ export function computeTrip(trip, rubPerUnit, displayCurrency) {
   const view = viewRatesForTrip(trip, cb);
   const pot = computePot(trip, cb, base);
   const expenses = computeExpenses(trip, view, display);
-  const { balances, paidPersonal, consumedAll } = computeBalances(trip, view, base);
-  const transfers = minTransfers(balances).map((row) => ({
+  const { balances, paidPersonal, consumedAll, expenseBalances, loanPairs } = computeBalances(trip, view, base);
+  const transfers = mergeDirected([...(loanPairs || []), ...minTransfers(expenseBalances || {})]).map((row) => ({
     ...row,
     amountDisplay: convertMinor(row.amountMinor, base, display, view),
   }));
