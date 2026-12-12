@@ -23,6 +23,7 @@ export function emptyUi() {
     historyOpenId: null,
     expensesOpen: true,
     membersOpen: false,
+    resultsCatsMine: false,
     displayCurrency: null,
     ccyMenu: null,
     confirmDeleteId: null,

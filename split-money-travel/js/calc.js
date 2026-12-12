@@ -174,6 +174,7 @@ export function computeExpenses(trip, rubPerUnit, displayCurrency) {
   const members = memberIdsOf(trip);
   const consumed = emptyLedger(members);
   const consumedShared = emptyLedger(members);
+  const consumedFromPot = emptyLedger(members);
   const byCategory = {};
   const consumedByCategory = {};
   for (const id of members) consumedByCategory[id] = {};
@@ -187,15 +188,41 @@ export function computeExpenses(trip, rubPerUnit, displayCurrency) {
     add(byCategory, cat, amount);
     const self = expenseIsForSelf(op);
     if (self) selfTotal += amount;
-    for (const row of op.splits || []) {
-      const part = splitAmountIn(row, op, currency, rubPerUnit);
-      add(consumed, row.memberId, part);
+    const splitBase = (op.splits || []).map((row) => ({
+      memberId: row.memberId,
+      amountMinor: splitAmountIn(row, op, currency, rubPerUnit),
+    }));
+    for (const row of splitBase) {
+      add(consumed, row.memberId, row.amountMinor);
       if (!consumedByCategory[row.memberId]) consumedByCategory[row.memberId] = {};
-      add(consumedByCategory[row.memberId], cat, part);
-      if (!self) add(consumedShared, row.memberId, part);
+      add(consumedByCategory[row.memberId], cat, row.amountMinor);
+      if (!self) add(consumedShared, row.memberId, row.amountMinor);
+    }
+    if (op.account === ACCOUNT.SHARED) {
+      const coverDisp = splitsSum(
+        expenseCoverShares(op).map((row) => ({
+          memberId: row.memberId,
+          amountMinor: splitAmountIn(row, op, currency, rubPerUnit),
+        })),
+      );
+      const fromPot = Math.max(0, amount - coverDisp);
+      if (fromPot) {
+        const potParts = fromPot === amount ? splitBase : scaleSplits(splitBase, fromPot);
+        for (const row of potParts) add(consumedFromPot, row.memberId, row.amountMinor);
+      }
     }
   }
-  return { total, selfTotal, sharedTotal: total - selfTotal, consumed, consumedShared, byCategory, consumedByCategory, currency };
+  return {
+    total,
+    selfTotal,
+    sharedTotal: total - selfTotal,
+    consumed,
+    consumedShared,
+    consumedFromPot,
+    byCategory,
+    consumedByCategory,
+    currency,
+  };
 }
 
 /** Итоги для «я» и связанных: сумма, мои, по связи, общие на человека. */
@@ -211,6 +238,7 @@ export function spendForViewer(trip, expenses) {
   const linked = linkedIds.map((id) => ({ id, amountMinor: consumed[id] || 0 }));
   const combined = groupIds.reduce((sum, id) => sum + (consumed[id] || 0), 0);
   const sharedCombined = groupIds.reduce((sum, id) => sum + (shared[id] || 0), 0);
+  const fromPot = groupIds.reduce((sum, id) => sum + (expenses?.consumedFromPot?.[id] || 0), 0);
   const perPerson = Math.round(sharedCombined / Math.max(1, groupIds.length));
   const byCategory = {};
   for (const id of groupIds) {
@@ -218,7 +246,21 @@ export function spendForViewer(trip, expenses) {
       add(byCategory, cat, amount);
     }
   }
-  return { meId, linkedIds, combined, mine, linked, perPerson, groupSize: groupIds.length, byCategory };
+  const byCategoryMine = meId ? { ...(expenses?.consumedByCategory?.[meId] || {}) } : {};
+  const linkedSum = linked.reduce((sum, row) => sum + row.amountMinor, 0);
+  return {
+    meId,
+    linkedIds,
+    combined,
+    mine,
+    linked,
+    linkedSum,
+    fromPot,
+    perPerson,
+    groupSize: groupIds.length,
+    byCategory,
+    byCategoryMine,
+  };
 }
 
 /**

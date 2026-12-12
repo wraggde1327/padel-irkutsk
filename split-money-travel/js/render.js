@@ -152,12 +152,13 @@ function moneyPair({
 
 function rateCaption(trip) {
   const local = trip.localCurrency;
+  const home = trip.baseCurrency || 'RUB';
   const cb = Number(trip.rates.perRub[local]);
   const spread = tripSpreadPercent(trip);
   const view = ratesWithSpread(trip.rates.perRub, spread)[local];
-  if (!cb || local === 'RUB') return '';
-  if (!spread) return `1 ${currencySymbol(local)} = ${formatRate(cb)} ₽`;
-  return `${ru.spreadCbr} 1 ${currencySymbol(local)} = ${formatRate(cb)} ₽ · ${ru.spreadCalc} ${formatRate(view)} ₽ (+${spread}%)`;
+  if (!cb || local === home) return '';
+  if (!spread) return `1 ${local} = ${formatRate(cb)} ${home}`;
+  return `${ru.spreadCbr} 1 ${local} = ${formatRate(cb)} ${home} · ${ru.spreadCalc} ${formatRate(view)} ${home} (+${spread}%)`;
 }
 
 function potCard(trip, summary, display, { compact = false, ratesStatus = '' } = {}) {
@@ -178,9 +179,9 @@ function potCard(trip, summary, display, { compact = false, ratesStatus = '' } =
             layout: 'slash',
           })}
           <div class="rate-line">
-            <button class="icon-btn rate-ico" type="button" data-action="refresh-rates" aria-label="${esc(ru.refreshRates)}">${icon('refresh', 14)}</button>
-            <button class="icon-btn rate-ico" type="button" data-action="open-rates" aria-label="${esc(ru.editRates)}">${icon('pen', 14)}</button>
-            ${caption ? `<p class="muted small rate-text">${esc(caption)}</p>` : ''}
+            ${caption ? `<p class="muted small rate-text" data-testid="rate-caption">${esc(caption)}</p>` : ''}
+            <button class="icon-btn rate-ico" type="button" data-action="refresh-rates" aria-label="${esc(ru.refreshRates)}">${icon('refresh', 12)}</button>
+            <button class="icon-btn rate-ico" type="button" data-action="open-rates" aria-label="${esc(ru.editRates)}">${icon('pen', 12)}</button>
           </div>
           ${ratesStatus ? `<p class="muted small">${esc(ratesStatus)}</p>` : ''}
         </div>
@@ -287,14 +288,21 @@ function opAmountClass(op) {
   return 'is-minus';
 }
 
-function opAmountText(op) {
-  const money = formatMoney(op.amountMinor, op.currency);
-  if (op.type === 'expense') return `−${money}`;
-  if (op.type === 'topup') return `+${money}`;
-  return money;
+function opAmountHtml(trip, op, display) {
+  const signed = op.type === 'expense' ? -Math.abs(op.amountMinor) : op.amountMinor;
+  return moneyPair({
+    amountMinor: signed,
+    fromCode: op.currency,
+    trip,
+    display,
+    withSign: op.type === 'topup',
+    align: 'end',
+    extraClass: `op-amt ${opAmountClass(op)}`,
+    testid: 'op-amt',
+  });
 }
 
-function historyHtml(trip, openId) {
+function historyHtml(trip, openId, display) {
   const ops = [...(trip.operations || [])].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   if (!ops.length) {
     return `<section><div class="section-head"><h2>${esc(ru.history)}</h2></div><div class="card muted">${esc('Пока нет операций.')}</div></section>`;
@@ -330,7 +338,7 @@ function historyHtml(trip, openId) {
                     <span class="muted small">${esc(opSubtitle(trip, op))}</span>
                     ${who ? `<span class="op-who">${esc(who)}</span>` : ''}
                   </span>
-                  <span class="op-amt ${opAmountClass(op)}">${esc(opAmountText(op))}</span>
+                  ${opAmountHtml(trip, op, display)}
                 </button>
                 <button class="op-edit" type="button" data-action="edit-op" data-id="${esc(op.id)}" aria-label="${esc(ru.edit)}">${icon('pen', 18)}</button>
               </div>`;
@@ -370,7 +378,7 @@ function tripHome(store, trip, summary, display) {
           <button class="btn btn-soft" type="button" data-action="open-expense">${esc(ru.addExpense)}</button>
           <button class="btn btn-ghost btn-compact" type="button" data-action="open-loan">${esc(ru.toLoan)}</button>
         </div>
-        ${historyHtml(trip, store.ui.historyOpenId)}
+        ${historyHtml(trip, store.ui.historyOpenId, display)}
       </div>
     </main>
     ${tabsHtml('home')}
@@ -540,38 +548,42 @@ function accountsTab(store, trip, summary, display) {
   `;
 }
 
+function resultsAmount(trip, display, fromCode, amountMinor) {
+  return moneyPair({
+    amountMinor,
+    fromCode,
+    trip,
+    display,
+    extraClass: 'tiny-pair',
+    layout: 'slash',
+    align: 'end',
+  });
+}
+
 function resultsTab(store, trip, summary, display) {
   const view = spendForViewer(trip, summary.expenses);
+  const fromCode = summary.expenses.currency;
+  const catsMine = store.ui.resultsCatsMine === true;
   const eyebrow = `${esc(trip.name)} · ${esc(formatDateRange(trip.startDate, trip.endDate))}`;
-  const groupTitle = view.linkedIds.length ? ru.resultsMineLinkedTitle : ru.resultsMineTitle;
-  const linkedLines = view.linked
-    .map((row) => {
-      const name = memberName(trip, row.id);
-      return `<p class="results-sub" data-testid="results-linked">${esc(name)}
-        ${moneyPair({
-          amountMinor: row.amountMinor,
-          fromCode: summary.expenses.currency,
-          trip,
-          display,
-          extraClass: 'tiny-pair',
-          layout: 'slash',
-        })}
-      </p>`;
-    })
-    .join('');
-  const mineLine =
-    view.meId
-      ? `<p class="results-sub" data-testid="results-mine">${esc(ru.resultsMine)}
-        ${moneyPair({
-          amountMinor: view.mine,
-          fromCode: summary.expenses.currency,
-          trip,
-          display,
-          extraClass: 'tiny-pair',
-          layout: 'slash',
-        })}
-      </p>`
-      : '';
+  const mineBlock = view.meId
+    ? `<p class="results-row is-lead" data-testid="results-group">
+            <span>${esc(ru.resultsMineTitle)}</span>
+            ${resultsAmount(trip, display, fromCode, view.combined)}
+          </p>
+          <p class="results-sub" data-testid="results-mine">${esc(ru.resultsMine)}
+            ${resultsAmount(trip, display, fromCode, view.mine)}
+          </p>
+          ${
+            view.linkedIds.length
+              ? `<p class="results-sub" data-testid="results-linked">${esc(ru.resultsLinked)}
+            ${resultsAmount(trip, display, fromCode, view.linkedSum)}
+          </p>`
+              : ''
+          }
+          <p class="results-sub" data-testid="results-from-pot">${esc(ru.resultsFromPot)}
+            ${resultsAmount(trip, display, fromCode, view.fromPot)}
+          </p>`
+    : '';
   return `
     ${topBar({
       eyebrow,
@@ -594,44 +606,21 @@ function resultsTab(store, trip, summary, display) {
         <section class="card">
           <p class="results-row is-lead" data-testid="results-trip">
             <span>${esc(ru.resultsTrip)}</span>
-            ${moneyPair({
-              amountMinor: summary.expenses.total,
-              fromCode: summary.expenses.currency,
-              trip,
-              display,
-              extraClass: 'tiny-pair',
-              layout: 'slash',
-              align: 'end',
-            })}
+            ${resultsAmount(trip, display, fromCode, summary.expenses.total)}
           </p>
-          ${
-            view.meId
-              ? `<p class="results-row is-lead" data-testid="results-group">
-            <span>${esc(groupTitle)}</span>
-            ${moneyPair({
-              amountMinor: view.combined,
-              fromCode: summary.expenses.currency,
-              trip,
-              display,
-              extraClass: 'tiny-pair',
-              layout: 'slash',
-              align: 'end',
-            })}
-          </p>
-          ${mineLine}
-          ${linkedLines}`
-              : ''
-          }
+          ${mineBlock}
           <p class="muted small results-avg">${esc(t('resultsAvg', { amount: formatMoney(view.perPerson, display) }))}</p>
         </section>
-        ${categorySpendCard(trip, view.byCategory || {}, summary.expenses.currency, display)}
+        ${categorySpendCard(trip, summary.expenses, view, display, catsMine)}
       </div>
     </main>
     ${tabsHtml('results')}
   `;
 }
 
-function categorySpendCard(trip, byCategory, fromCode, display) {
+function categorySpendCard(trip, expenses, view, display, mineOnly) {
+  const fromCode = expenses.currency;
+  const byCategory = mineOnly ? view.byCategoryMine || {} : expenses.byCategory || {};
   const rows = CATEGORIES.map((item) => ({
     ...item,
     amount: byCategory[item.id] || 0,
@@ -643,13 +632,17 @@ function categorySpendCard(trip, byCategory, fromCode, display) {
     )
     .filter((row) => row.amount > 0)
     .sort((a, b) => b.amount - a.amount);
-  if (!rows.length) return '';
   return `
         <section class="card" data-testid="results-cats">
-          <h2>${esc(ru.resultsByCategory)}</h2>
-          ${rows
-            .map(
-              (row) => `
+          <div class="section-head tight">
+            <h2>${esc(ru.resultsByCategory)}</h2>
+            <button class="linkish members-btn${mineOnly ? ' is-on' : ''}" type="button" data-action="toggle-cats-mine" data-testid="cats-mine-toggle">${esc(ru.resultsCatsMine)}</button>
+          </div>
+          ${
+            rows.length
+              ? rows
+                  .map(
+                    (row) => `
             <div class="cat-spend-row">
               <span class="cat-spend-ico" aria-hidden="true">${icon(row.icon, 20)}</span>
               <span class="grow">${esc(row.label)}</span>
@@ -662,8 +655,10 @@ function categorySpendCard(trip, byCategory, fromCode, display) {
                 extraClass: 'tiny-pair',
               })}
             </div>`,
-            )
-            .join('')}
+                  )
+                  .join('')
+              : `<p class="muted small">${esc(ru.resultsCatsEmpty)}</p>`
+          }
         </section>`;
 }
 
