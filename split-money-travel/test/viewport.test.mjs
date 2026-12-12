@@ -30,14 +30,11 @@ describe('keyboardInset', () => {
 });
 
 describe('keyboardAccessoryInset', () => {
-  it('is 0 when the keyboard is closed', () => {
+  it('is always 0: visualViewport already accounts for Safari accessories', () => {
     assert.equal(keyboardAccessoryInset(0), 0);
     assert.equal(keyboardAccessoryInset(40), 0);
-  });
-
-  it('reserves space for Safari ^v✓ and suggestions when the keyboard is up', () => {
-    assert.equal(keyboardAccessoryInset(80), 72);
-    assert.equal(keyboardAccessoryInset(340), 72);
+    assert.equal(keyboardAccessoryInset(80), 0);
+    assert.equal(keyboardAccessoryInset(340), 0);
   });
 });
 

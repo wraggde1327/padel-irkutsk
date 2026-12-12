@@ -7,9 +7,13 @@ export function keyboardInset(innerHeight, visual, restHeight = 0) {
   return Math.max(0, Math.round(layout - offsetTop - height));
 }
 
-/** Панель ^v✓ и подсказки Safari часто лежат поверх visualViewport, а не снаружи. */
-export function keyboardAccessoryInset(kbInset) {
-  return kbInset >= 80 ? 72 : 0;
+/**
+ * Дополнительный запас под панель аксессуаров Safari не нужен:
+ * visualViewport.height уже ужат с учётом клавиатуры, подсказок и ^v✓.
+ * Зазор шторки — только 8–12px в CSS, без вычитания 60–100px.
+ */
+export function keyboardAccessoryInset(_kbInset) {
+  return 0;
 }
 
 /** Пока открыта шторка — не сжимаем приложение, иначе прыгает фон. */
@@ -45,7 +49,7 @@ export function scrollDeltaToReveal({
   viewTop,
   viewBottom,
   padTop = 16,
-  padBottom = 28,
+  padBottom = 12,
 }) {
   const top = Math.max(Number(scrollerTop) || 0, Number(viewTop) || 0) + padTop;
   const bottom = Math.min(Number(scrollerBottom) || 0, Number(viewBottom) || 0) - padBottom;

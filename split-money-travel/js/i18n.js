@@ -81,7 +81,7 @@ export const ru = {
   forSelfHint: 'Личная трата — к другим не относится.',
   splitHow: 'Как делим',
   splitEqual: 'Поровну',
-  splitCustom: 'По-разному',
+  splitCustom: 'Вручную',
   paidEqual: 'Поровну',
   paidMe: 'Я оплатил',
   hintPaidBySome: 'Кто внёс меньше доли — будет должен. Кто больше — ему должны.',

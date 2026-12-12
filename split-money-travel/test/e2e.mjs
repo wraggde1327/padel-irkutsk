@@ -335,6 +335,8 @@ async function main() {
 
     await tap(page, '[data-action="open-topup"]');
     await page.waitForSelector('#sheet-amount');
+    assert.equal(await page.locator('#sheet-amount').inputValue(), '');
+    assert.equal(await page.locator('#sheet-amount').getAttribute('placeholder'), '0');
     await page.fill('#sheet-amount', '80000');
     await longPress(page, page.locator('.picker-sheet [data-action="cycle-or-pick-ccy"]'));
     await page.waitForSelector('[data-action="sheet-currency"][data-code="RUB"]');
@@ -348,6 +350,15 @@ async function main() {
     await tap(page, '[data-action="open-expense"]');
     await page.waitForSelector('#sheet-amount');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'sheet-amount');
+    assert.equal(await page.locator('#sheet-amount').inputValue(), '');
+    assert.equal(await page.locator('#sheet-amount').getAttribute('placeholder'), '0');
+    await shot(page, 'mobile-390-expense-amount-placeholder.png');
+    await page.fill('#sheet-amount', '0.');
+    await tap(page, '[data-action="sheet-category"][data-id="food"]');
+    assert.equal(await page.locator('#sheet-amount').inputValue(), '0.');
+    await page.fill('#sheet-amount', '0,5');
+    assert.equal(await page.locator('#sheet-amount').inputValue(), '0,5');
+    await page.fill('#sheet-amount', '');
     const sheetPad = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom));
     assert.ok(sheetPad >= 32, `expense sheet padding-bottom ${sheetPad}`);
     const sheetGeo = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => {
@@ -384,12 +395,28 @@ async function main() {
       const field = document.querySelector('[data-testid="sheet-desc-field"]');
       if (!field) return false;
       const r = field.getBoundingClientRect();
-      const vvH = window.visualViewport?.height || 0;
+      const vv = window.visualViewport;
+      const vvH = vv?.height || 0;
+      const vvBottom = (vv?.offsetTop || 0) + vvH;
       const acc = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-accessory')) || 0;
       const footer = document.querySelector('.picker-sheet .sheet-footer');
       const footerTop = footer ? footer.getBoundingClientRect().top : vvH;
-      const limit = Math.min(vvH - acc, footerTop) - 16;
-      return r.top >= 8 && r.bottom <= limit && /Описание/.test(field.textContent || '');
+      const backdrop = document.querySelector('.picker-backdrop');
+      const pad = backdrop ? parseFloat(getComputedStyle(backdrop).paddingBottom) : 0;
+      const sheetEl = document.querySelector('[data-testid="picker-sheet"]');
+      const sheetBottom = sheetEl ? sheetEl.getBoundingClientRect().bottom : 0;
+      const gap = vvBottom - sheetBottom;
+      const limit = Math.min(vvH, footerTop) - 12;
+      return (
+        acc === 0 &&
+        pad >= 8 &&
+        pad <= 12 &&
+        gap >= 0 &&
+        gap <= 14 &&
+        r.top >= 8 &&
+        r.bottom <= limit &&
+        /Описание/.test(field.textContent || '')
+      );
     });
     await shot(page, 'mobile-390-expense-desc-keyboard.png');
     await page.evaluate(() => {
@@ -408,6 +435,24 @@ async function main() {
     assert.equal(await page.locator('[data-testid="who-participated"]').count(), 0);
     assert.match(await page.locator('[data-testid="pay-from-label"]').innerText(), /Откуда платим/);
     assert.match(await page.locator('[data-testid="pay-from"]').innerText(), /Общая касса[\s\S]*Личные счета/);
+    await page.waitForSelector('[data-testid="split-how"]');
+    assert.match(await page.locator('[data-testid="split-how"]').innerText(), /Поровну/);
+    assert.match(await page.locator('[data-testid="split-how"]').innerText(), /Вручную/);
+    assert.equal(await page.locator('[data-testid="split-equal"]').evaluate((el) => el.classList.contains('is-on')), true);
+    await shot(page, 'mobile-390-expense-split-equal.png');
+    await tap(page, '[data-testid="split-custom"]');
+    await page.waitForSelector('[data-testid="who-splits"]');
+    assert.equal(await page.locator('[data-testid="split-custom"]').evaluate((el) => el.classList.contains('is-on')), true);
+    const customVals = await page.locator('[data-testid="who-splits"] .split-input').evaluateAll((els) =>
+      els.map((el) => ({ value: el.value, placeholder: el.getAttribute('placeholder') })),
+    );
+    assert.equal(customVals.length, 4);
+    assert.ok(customVals.every((row) => Number(String(row.value).replace(/\s/g, '').replace(',', '.')) === 1200));
+    await shot(page, 'mobile-390-expense-split-custom.png');
+    await tap(page, '[data-testid="split-equal"]');
+    await page.waitForFunction(() => !document.querySelector('[data-testid="who-splits"]'));
+    assert.equal(await page.locator('[data-testid="split-equal"]').evaluate((el) => el.classList.contains('is-on')), true);
+    assert.ok(await page.locator('[data-testid="split-equal-hint"]').count());
     const step2Geo = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => {
       const r = el.getBoundingClientRect();
       return { h: r.height, top: r.top, vh: window.innerHeight };
@@ -571,7 +616,7 @@ async function main() {
     await tap(page, '[data-action="sheet-paid-mode"][data-id="pick"]');
     await page.waitForFunction(() => {
       const inputs = [...document.querySelectorAll('[data-testid="who-paid"] [data-action="sheet-paid"]')];
-      return inputs.length === 4 && inputs.every((el) => el.value === '0');
+      return inputs.length === 4 && inputs.every((el) => el.value === '' && el.getAttribute('placeholder') === '0');
     });
     await page.fill('[data-action="sheet-paid"][data-id="m1"]', '4000');
     await page.waitForSelector('.total-box .is-warn');
@@ -583,7 +628,7 @@ async function main() {
       const me = document.querySelector('[data-action="sheet-paid"][data-id="m1"]');
       const others = [...document.querySelectorAll('[data-testid="who-paid"] [data-action="sheet-paid"]:not([data-id="m1"])')];
       const meVal = Number(String(me?.value || '').replace(/\s/g, '').replace(',', '.'));
-      return meVal === 10000 && others.every((el) => el.value === '0');
+      return meVal === 10000 && others.every((el) => el.value === '' && el.getAttribute('placeholder') === '0');
     });
     await tap(page, '[data-action="sheet-who"][data-id="self"]');
     await page.waitForFunction(() => {

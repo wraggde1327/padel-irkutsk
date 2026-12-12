@@ -19,6 +19,7 @@ import {
 import { buildExportPayload, downloadJson, exportFileName, parseImportJson } from './backup.js';
 import { ACCOUNT, computeTrip, expensePayerIds, OP } from './calc.js';
 import {
+  amountInputText,
   convertMinor,
   displayCycle,
   equalizeSelected,
@@ -150,8 +151,6 @@ function revealFocusedField() {
   const vv = window.visualViewport;
   const viewTop = vv ? vv.offsetTop : 0;
   const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-  const accessory =
-    Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-accessory')) || 0;
   const footer = sheet?.querySelector('.sheet-footer');
   const footerTop = footer ? footer.getBoundingClientRect().top : viewBottom;
   const field = focusedFieldBox(el);
@@ -162,9 +161,9 @@ function revealFocusedField() {
     scrollerTop: box.top,
     scrollerBottom: Math.min(box.bottom, footerTop),
     viewTop,
-    viewBottom: viewBottom - accessory,
+    viewBottom,
     padTop: 16,
-    padBottom: 28,
+    padBottom: 12,
   });
   if (delta) scroller.scrollTop += delta;
 }
@@ -397,6 +396,8 @@ function descFromDom() {
 
 function paint() {
   if (!root) return;
+  sheetAmountFromDom();
+  descFromDom();
   const nextRoute = routeKey();
   const nextSheet = sheetKey();
   const keepPage = nextRoute === lastRouteKey;
@@ -408,6 +409,7 @@ function paint() {
   const restoreFocus = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
   const start = active && typeof active.selectionStart === 'number' ? active.selectionStart : null;
   const end = active && typeof active.selectionEnd === 'number' ? active.selectionEnd : null;
+  const liveValue = restoreFocus && active && typeof active.value === 'string' ? active.value : null;
   const action = active?.getAttribute?.('data-action');
   const dataId = active?.getAttribute?.('data-id');
   renderApp(root, store);
@@ -433,6 +435,9 @@ function paint() {
       el = root.querySelector(`[data-action="${action}"][data-id="${dataId}"]`);
     }
     if (el && typeof el.focus === 'function') {
+      if (liveValue != null && el.tagName !== 'SELECT' && 'value' in el) {
+        el.value = liveValue;
+      }
       el.focus({ preventScroll: true });
       if (start != null && typeof el.setSelectionRange === 'function') {
         try {
@@ -530,7 +535,7 @@ function openExpense(op) {
       type: 'expense',
       step: 1,
       editingId: op.id,
-      amountText: String((op.amountMinor / 100).toLocaleString('ru-RU')).replace(/\u00a0/g, ' '),
+      amountText: amountInputText(op.amountMinor),
       amountMinor: op.amountMinor,
       currency: op.currency,
       category: op.category || 'food',
@@ -774,7 +779,7 @@ function openTopup(op) {
   store.ui.sheet = {
     type: 'topup',
     editingId: op?.id || null,
-    amountText: op ? String(op.amountMinor / 100) : '',
+    amountText: op ? amountInputText(op.amountMinor) : '',
     amountMinor: op?.amountMinor || 0,
     currency: op?.currency || t0.baseCurrency,
     description: op?.description || '',
@@ -813,7 +818,7 @@ function openLoan(op) {
   store.ui.sheet = {
     type: 'loan',
     editingId: op?.id || null,
-    amountText: op ? String(op.amountMinor / 100) : '',
+    amountText: op ? amountInputText(op.amountMinor) : '',
     amountMinor: op?.amountMinor || 0,
     currency: op?.currency || t0.localCurrency,
     description: op?.description || '',
@@ -872,7 +877,7 @@ function openSettle(fromId, toId) {
     remainingMinor: row.amountDisplay,
     remainingBase: row.amountMinor,
     displayCurrency: display,
-    amountText: String(row.amountDisplay / 100),
+    amountText: amountInputText(row.amountDisplay),
     amountMinor: row.amountDisplay,
     currency: display,
     error: '',
@@ -914,7 +919,7 @@ function openOp(op) {
       editingId: op.id,
       fromId: op.fromId,
       toId: op.toId,
-      amountText: String(op.amountMinor / 100),
+      amountText: amountInputText(op.amountMinor),
       amountMinor: op.amountMinor,
       currency: op.currency,
       remainingMinor: op.amountMinor,
@@ -1233,9 +1238,15 @@ function onClick(event) {
     paint();
     return;
   }
-  if (action === 'sheet-who' || action === 'sheet-for-self' || action === 'sheet-for-all' || action === 'sheet-equalize') {
+  if (action === 'sheet-who' || action === 'sheet-for-self' || action === 'sheet-for-all') {
     const mode = action === 'sheet-who' ? btn.dataset.id : action === 'sheet-for-self' ? 'self' : 'all';
     applyWhoMode(mode);
+    paint();
+    return;
+  }
+  if (action === 'sheet-equalize') {
+    store.ui.sheet.splitTouched = false;
+    refreshExpenseSplits();
     paint();
     return;
   }
@@ -1258,7 +1269,7 @@ function onClick(event) {
     return;
   }
   if (action === 'sheet-split-mode') {
-    applyWhoMode('pick');
+    store.ui.sheet.splitTouched = true;
     paint();
     return;
   }
