@@ -33,7 +33,7 @@ import {
 } from './money.js';
 import { loadRates } from './currency.js';
 import { ru, t } from './i18n.js';
-import { appFrameHeight, keyboardInset } from './viewport.js';
+import { appFrameHeight, keyboardInset, shouldBlockOverscroll } from './viewport.js';
 
 const root = document.getElementById('app');
 const fileInput = document.getElementById('import-file');
@@ -45,6 +45,8 @@ let chromeObserver = null;
 let pendingImport = null;
 let ccyHold = null;
 let revealTimer = 0;
+let frozenPageScroll = 0;
+let sheetTouchY = 0;
 
 function routeKey() {
   return `${store.ui.screen}|${store.ui.activeId}|${store.ui.tab || ''}`;
@@ -142,6 +144,67 @@ function scheduleRevealFocusedField() {
   revealTimer = window.setTimeout(() => {
     requestAnimationFrame(revealFocusedField);
   }, 50);
+}
+
+function sheetScrollerFromEvent(target) {
+  const node = target instanceof Element ? target : target?.parentElement;
+  if (!(node instanceof Element)) return null;
+  const inner = node.closest('.sheet-scroll');
+  if (inner) return inner;
+  const sheet = node.closest('.picker-sheet');
+  if (!sheet || sheet.querySelector('.sheet-scroll')) return null;
+  return sheet;
+}
+
+function freezeBackgroundScroll(top) {
+  frozenPageScroll = Math.max(0, Number(top) || 0);
+}
+
+function pinBackgroundScroll() {
+  if (!overlayOpen()) return;
+  const page = document.getElementById('page-scroll');
+  if (page && page.scrollTop !== frozenPageScroll) page.scrollTop = frozenPageScroll;
+}
+
+function onOverlayTouchStart(event) {
+  if (!overlayOpen()) return;
+  sheetTouchY = event.touches?.[0]?.clientY ?? 0;
+}
+
+function onOverlayTouchMove(event) {
+  if (!overlayOpen()) return;
+  const y = event.touches?.[0]?.clientY ?? sheetTouchY;
+  const scroller = sheetScrollerFromEvent(event.target);
+  const goingDown = y < sheetTouchY;
+  if (
+    shouldBlockOverscroll({
+      hasScroller: Boolean(scroller),
+      scrollTop: scroller?.scrollTop ?? 0,
+      clientHeight: scroller?.clientHeight ?? 0,
+      scrollHeight: scroller?.scrollHeight ?? 0,
+      goingDown,
+    })
+  ) {
+    event.preventDefault();
+  }
+  pinBackgroundScroll();
+}
+
+function onOverlayWheel(event) {
+  if (!overlayOpen()) return;
+  const scroller = sheetScrollerFromEvent(event.target);
+  if (
+    shouldBlockOverscroll({
+      hasScroller: Boolean(scroller),
+      scrollTop: scroller?.scrollTop ?? 0,
+      clientHeight: scroller?.clientHeight ?? 0,
+      scrollHeight: scroller?.scrollHeight ?? 0,
+      goingDown: event.deltaY > 0,
+    })
+  ) {
+    event.preventDefault();
+  }
+  pinBackgroundScroll();
 }
 
 function persist() {
@@ -318,6 +381,13 @@ function paint() {
   document.documentElement.classList.toggle('is-sheet-open', overlay);
   document.body.classList.toggle('is-sheet-open', overlay);
   restoreScroll(savedScroll, { keepPage, keepSheet });
+  const page = document.getElementById('page-scroll');
+  if (overlay) {
+    freezeBackgroundScroll(keepPage ? savedScroll.page : page?.scrollTop || 0);
+    page?.addEventListener('scroll', pinBackgroundScroll, { passive: true });
+    page?.addEventListener('wheel', onOverlayWheel, { passive: false });
+    page?.addEventListener('touchmove', onOverlayTouchMove, { passive: false });
+  }
   watchChromeInsets();
   if (restoreFocus) {
     let el = id ? document.getElementById(id) : null;
@@ -1518,6 +1588,9 @@ window.addEventListener(
   },
   { passive: true },
 );
+document.addEventListener('touchstart', onOverlayTouchStart, { passive: true, capture: true });
+document.addEventListener('touchmove', onOverlayTouchMove, { passive: false, capture: true });
+document.addEventListener('wheel', onOverlayWheel, { passive: false, capture: true });
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (store.ui.sheet || store.ui.backupOpen || store.ui.ratesOpen) {

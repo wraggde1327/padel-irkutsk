@@ -344,8 +344,15 @@ async function main() {
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'sheet-amount');
     const sheetPad = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom));
     assert.ok(sheetPad >= 32, `expense sheet padding-bottom ${sheetPad}`);
+    const sheetGeo = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { h: r.height, top: r.top, vh: window.innerHeight };
+    });
+    assert.ok(sheetGeo.h / sheetGeo.vh >= 0.88, `expense sheet should be nearly full height ${JSON.stringify(sheetGeo)}`);
+    assert.ok(sheetGeo.top >= 8, `expense sheet needs top gap ${JSON.stringify(sheetGeo)}`);
     await shot(page, 'mobile-390-expense-amount.png');
     await shot(page, 'mobile-390-expense-sheet-padding.png');
+    await shot(page, 'mobile-390-expense-step1-full.png');
     await page.fill('#sheet-amount', '4800');
     await page.click('[data-action="sheet-category"][data-id="food"]');
     await page.fill('#sheet-desc', 'Ужин на пляже');
@@ -357,6 +364,12 @@ async function main() {
     assert.equal(await page.locator('[data-testid="who-participated"]').count(), 0);
     assert.match(await page.locator('[data-testid="pay-from-label"]').innerText(), /Откуда платим/);
     assert.match(await page.locator('[data-testid="pay-from"]').innerText(), /Общая касса[\s\S]*Личные счета/);
+    const step2Geo = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { h: r.height, top: r.top, vh: window.innerHeight };
+    });
+    assert.ok(step2Geo.h / step2Geo.vh >= 0.88, `step 2 sheet should be nearly full height ${JSON.stringify(step2Geo)}`);
+    await shot(page, 'mobile-390-expense-step2-full.png');
     await page.click('[data-action="sheet-who"][data-id="pick"]');
     await page.waitForSelector('[data-testid="who-participated"]');
     await page.click('[data-action="sheet-toggle-member"][data-id="m4"]');
@@ -426,6 +439,24 @@ async function main() {
     await page.waitForSelector('[data-testid="picker-sheet"]');
     const whileSheet = await pageScroll(page);
     assert.ok(whileSheet.top > 24, `opening expense sheet reset scroll to ${whileSheet.top}`);
+    const locked = await page.evaluate(() => {
+      const pageEl = document.getElementById('page-scroll');
+      const before = pageEl.scrollTop;
+      const backdropWheel = new WheelEvent('wheel', { deltaY: 400, bubbles: true, cancelable: true });
+      document.querySelector('.picker-backdrop')?.dispatchEvent(backdropWheel);
+      const pageWheel = new WheelEvent('wheel', { deltaY: 400, bubbles: true, cancelable: true });
+      pageEl.dispatchEvent(pageWheel);
+      return {
+        before,
+        after: pageEl.scrollTop,
+        backdropPrevented: backdropWheel.defaultPrevented,
+        pagePrevented: pageWheel.defaultPrevented,
+      };
+    });
+    assert.ok(Math.abs(locked.before - whileSheet.top) < 80, `background moved on open ${JSON.stringify(locked)}`);
+    assert.equal(locked.after, locked.before, `wheel moved background while sheet open ${JSON.stringify(locked)}`);
+    assert.equal(locked.backdropPrevented, true, `backdrop wheel not blocked ${JSON.stringify(locked)}`);
+    assert.equal(locked.pagePrevented, true, `page-scroll wheel not blocked ${JSON.stringify(locked)}`);
     await page.click('.picker-sheet [data-action="close-sheet"]');
     await page.waitForSelector('[data-testid="picker-sheet"]', { state: 'detached' });
     const afterSheet = await pageScroll(page);
