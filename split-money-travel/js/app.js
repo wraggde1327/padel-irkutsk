@@ -25,6 +25,7 @@ import {
   formatMoney,
   nextDisplayCurrency,
   parseAmountInput,
+  quickCurrencyOrder,
   splitEvenly,
   splitsForMembers,
   splitsSum,
@@ -35,10 +36,12 @@ import { ru, t } from './i18n.js';
 
 const root = document.getElementById('app');
 const fileInput = document.getElementById('import-file');
+const CCY_HOLD_MS = 420;
 let store = loadState();
 let lastPaintKey = '';
 let chromeObserver = null;
 let pendingImport = null;
+let ccyHold = null;
 
 function pageScroller() {
   return document.scrollingElement || document.documentElement;
@@ -89,6 +92,72 @@ function displayOf(t0 = trip()) {
   const cur = store.ui.displayCurrency;
   if (cur && cycle.includes(cur)) return cur;
   return t0.baseCurrency || cycle[0];
+}
+
+function clearCcyHold() {
+  if (ccyHold?.timer) window.clearTimeout(ccyHold.timer);
+  ccyHold = null;
+}
+
+function cycleDisplayCcy() {
+  const t0 = trip();
+  if (!t0) return;
+  const cycle = displayCycle(t0.baseCurrency, t0.localCurrency, t0.cycleExtraCodes);
+  store.ui.displayCurrency = nextDisplayCurrency(displayOf(t0), cycle);
+  store.ui.ccyMenu = null;
+  paint();
+}
+
+function cycleSheetCcy() {
+  const sheet = store.ui.sheet;
+  const t0 = trip();
+  if (!sheet || !t0) return;
+  sheetAmountFromDom();
+  const cycle = quickCurrencyOrder(t0.baseCurrency || 'RUB', t0.localCurrency || 'THB');
+  sheet.currency = nextDisplayCurrency(sheet.currency, cycle);
+  store.ui.ccyMenu = null;
+  paint();
+}
+
+function onCcyPointerDown(event) {
+  const btn = event.target.closest?.('[data-action="cycle-or-pick-ccy"]');
+  if (!btn || (event.button != null && event.button !== 0)) return;
+  const menuId = btn.dataset.menu || 'display';
+  if (store.ui.ccyMenu === menuId) {
+    clearCcyHold();
+    store.ui.ccyMenu = null;
+    paint();
+    return;
+  }
+  clearCcyHold();
+  const kind = menuId === 'sheet' ? 'sheet' : 'display';
+  ccyHold = {
+    kind,
+    menuId,
+    opened: false,
+    timer: window.setTimeout(() => {
+      if (!ccyHold) return;
+      ccyHold.opened = true;
+      store.ui.ccyMenu = menuId;
+      paint();
+    }, CCY_HOLD_MS),
+  };
+}
+
+function onCcyPointerUp(event) {
+  if (!ccyHold) return;
+  const hold = ccyHold;
+  window.clearTimeout(hold.timer);
+  ccyHold = null;
+  if (hold.opened) return;
+  const el = typeof event.clientX === 'number' ? document.elementFromPoint(event.clientX, event.clientY) : null;
+  if (!el?.closest?.('[data-action="cycle-or-pick-ccy"]')) return;
+  if (hold.kind === 'sheet') cycleSheetCcy();
+  else cycleDisplayCcy();
+}
+
+function onCcyPointerCancel() {
+  clearCcyHold();
 }
 
 function toast(message) {
@@ -613,6 +682,14 @@ function onClick(event) {
   const btn = event.target.closest('[data-action]');
   if (!btn) return;
   const action = btn.dataset.action;
+  if (action === 'cycle-or-pick-ccy') {
+    if (event.detail === 0) {
+      const menuId = btn.dataset.menu || 'display';
+      if (menuId === 'sheet') cycleSheetCcy();
+      else cycleDisplayCcy();
+    }
+    return;
+  }
   if (action === 'backdrop') {
     if (event.target === btn) closeOverlays();
     paint();
@@ -1235,6 +1312,12 @@ async function onImportFile(event) {
 }
 
 root?.addEventListener('click', onClick);
+root?.addEventListener('pointerdown', onCcyPointerDown);
+window.addEventListener('pointerup', onCcyPointerUp);
+window.addEventListener('pointercancel', onCcyPointerCancel);
+root?.addEventListener('contextmenu', (event) => {
+  if (event.target.closest?.('[data-action="cycle-or-pick-ccy"]')) event.preventDefault();
+});
 root?.addEventListener('input', onInput);
 root?.addEventListener('change', onChange);
 root?.addEventListener('submit', onSubmit);

@@ -224,6 +224,15 @@ async function shot(page, name) {
   return local;
 }
 
+async function longPress(page, locator) {
+  const box = await locator.boundingBox();
+  assert.ok(box, 'longPress: no box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await page.mouse.up();
+}
+
 async function seedDemo(page) {
   await page.evaluate(
     ({ key, store }) => {
@@ -271,7 +280,7 @@ async function main() {
     await page.click('[data-action="open-topup"]');
     await page.waitForSelector('#sheet-amount');
     await page.fill('#sheet-amount', '80000');
-    await page.click('.picker-sheet [data-action="toggle-ccy-menu"]');
+    await longPress(page, page.locator('.picker-sheet [data-action="cycle-or-pick-ccy"]'));
     await page.waitForSelector('[data-action="sheet-currency"][data-code="RUB"]');
     await page.click('[data-action="sheet-currency"][data-code="RUB"]');
     await page.click('[data-action="topup-save"]');
@@ -327,6 +336,18 @@ async function main() {
     assert.ok(await page.locator('header [data-testid="ccy-menu"]').count());
     assert.ok(await page.locator('[data-testid="pot-card"] .money-slash').count());
     assert.match(await page.locator('[data-testid="who-spent"]').innerText(), /฿/);
+    await page.click('header [data-action="cycle-or-pick-ccy"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="pot-card"] .money-main');
+      return el && /฿/.test(el.textContent || '');
+    });
+    await longPress(page, page.locator('header [data-action="cycle-or-pick-ccy"]'));
+    await page.waitForSelector('[data-action="set-display"][data-code="RUB"]');
+    await page.click('[data-action="set-display"][data-code="RUB"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="pot-card"] .money-main');
+      return el && /₽/.test(el.textContent || '');
+    });
     await shot(page, 'mobile-390-home-pot-edit.png');
 
     await page.click('[data-action="open-expense"]');
@@ -387,9 +408,7 @@ async function main() {
 
     await page.click('[data-tab="results"]');
     await page.waitForSelector('[data-testid="ccy-menu"]');
-    await page.click('[data-testid="ccy-menu"] [data-action="toggle-ccy-menu"]');
-    await page.waitForSelector('[data-action="set-display"][data-code="THB"]');
-    await page.click('[data-action="set-display"][data-code="THB"]');
+    await page.click('[data-testid="ccy-menu"] [data-action="cycle-or-pick-ccy"]');
     await page.waitForFunction(() => {
       const el = document.querySelector('[data-testid="money-pair"] .money-main');
       return el && /฿/.test(el.textContent || '');

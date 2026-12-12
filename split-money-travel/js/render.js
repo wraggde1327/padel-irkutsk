@@ -45,7 +45,7 @@ export function esc(value) {
 function currencyMenu({ selected, codes, action, open, menuId = 'display' }) {
   const list = Array.isArray(codes) && codes.length ? codes : [selected].filter(Boolean);
   return `<div class="ccy-menu${open ? ' is-open' : ''}" data-testid="ccy-menu">
-    <button class="ccy-menu-btn" type="button" data-action="toggle-ccy-menu" data-menu="${esc(menuId)}" aria-expanded="${open ? 'true' : 'false'}" aria-label="${esc(ru.pickCurrency)}">
+    <button class="ccy-menu-btn" type="button" data-action="cycle-or-pick-ccy" data-menu="${esc(menuId)}" aria-expanded="${open ? 'true' : 'false'}" aria-label="${esc(ru.ccyPressHint)}">
       <span>${esc(currencySymbol(selected))}</span>
       ${icon('down', 14)}
     </button>
