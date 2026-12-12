@@ -1322,7 +1322,12 @@ html.is-sheet-open body {
   overscroll-behavior: none;
 }
 html.is-sheet-open #page-scroll {
-  overflow: hidden;
+  overflow: hidden !important;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+html.is-sheet-open .tabs {
+  touch-action: none;
 }
 .picker-backdrop {
   position: fixed;
@@ -1340,6 +1345,10 @@ html.is-sheet-open #page-scroll {
   padding-bottom: 12px;
   transition: bottom 0.18s ease;
 }
+.picker-backdrop.is-expense-sheet {
+  padding-top: calc(10px + var(--safe-top, env(safe-area-inset-top, 0px)));
+  align-items: stretch;
+}
 .picker-sheet {
   width: 100%;
   max-width: 430px;
@@ -1347,6 +1356,7 @@ html.is-sheet-open #page-scroll {
   overflow-x: hidden;
   overflow-y: hidden;
   overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
   touch-action: pan-y;
   background: var(--card);
   border-radius: 20px 20px 16px 16px;
@@ -1356,12 +1366,20 @@ html.is-sheet-open #page-scroll {
   flex-direction: column;
   gap: 8px;
 }
+.picker-backdrop.is-expense-sheet .picker-sheet {
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
 .sheet-scroll {
   flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1379,6 +1397,9 @@ html.is-sheet-open #page-scroll {
   overflow-y: auto;
 }
 .picker-sheet:has(.ccy-menu.is-open) {
+  overflow: visible;
+}
+.picker-sheet:has(.ccy-menu.is-open) .sheet-scroll {
   overflow: visible;
 }
 

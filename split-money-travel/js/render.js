@@ -923,6 +923,7 @@ function expenseSheet(trip, sheet, ccyMenu) {
         <span class="muted small">${esc(t('stepOf', { n: 1, m: 2 }))}</span>
         <button class="icon-btn ghost" type="button" data-action="close-sheet" aria-label="${esc(ru.close)}">${icon('close', 16)}</button>
       </div>
+      <div class="sheet-scroll">
       ${amountField(sheet, trip, { menuOpen: ccyMenu === 'sheet' })}
       <p class="hint tight">${esc(ru.amountHint)}</p>
       <p class="muted small" id="amount-hint"></p>
@@ -939,8 +940,11 @@ function expenseSheet(trip, sheet, ccyMenu) {
       </label>
       <p class="hint tight">${esc(ru.descriptionHint)}</p>
       ${sheet.error ? `<p class="error">${esc(sheet.error)}</p>` : ''}
+      </div>
+      <div class="sheet-footer">
       <button class="btn btn-primary" type="button" data-action="expense-next">${esc(ru.next)}</button>
       ${editing ? `<button class="btn btn-danger" type="button" data-action="sheet-delete">${esc(ru.deleteOp)}</button>` : ''}
+      </div>
     `;
   }
   const footerDiff = sheet.account === ACCOUNT.PERSONAL ? paidDiff : coverDiff || diff;
@@ -1296,7 +1300,7 @@ export function renderApp(root, store) {
       store.ui.sheet.type === 'expense'
         ? expenseSheet(trip, store.ui.sheet, store.ui.ccyMenu)
         : simpleOpSheet(trip, store.ui.sheet, store.ui.ccyMenu);
-    extra += overlay(inner, 'is-form-sheet');
+    extra += overlay(inner, store.ui.sheet.type === 'expense' ? 'is-form-sheet is-expense-sheet' : 'is-form-sheet');
   } else if (store.ui.sheet && store.ui.sheet.type === 'confirm') {
     extra += overlay(simpleOpSheet({ members: [] }, store.ui.sheet));
   }

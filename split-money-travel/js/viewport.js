@@ -12,3 +12,20 @@ export function appFrameHeight({ overlayOpen, innerHeight, visualHeight }) {
   const vis = Math.round(visualHeight || layout || 0);
   return overlayOpen ? layout : vis;
 }
+
+/**
+ * Блокировать touch/wheel, если жест уйдёт в фон:
+ * нет внутреннего скроллера, или он уже у края.
+ * goingDown = контент едет вниз (scrollTop растёт).
+ */
+export function shouldBlockOverscroll({ hasScroller, scrollTop, clientHeight, scrollHeight, goingDown }) {
+  if (!hasScroller) return true;
+  const top = Number(scrollTop) || 0;
+  const view = Number(clientHeight) || 0;
+  const full = Number(scrollHeight) || 0;
+  const atTop = top <= 0;
+  const atBottom = top + view >= full - 1;
+  if (atTop && !goingDown) return true;
+  if (atBottom && goingDown) return true;
+  return false;
+}
