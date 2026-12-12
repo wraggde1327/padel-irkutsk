@@ -360,6 +360,8 @@ async function main() {
     assert.ok(Number.parseFloat(bar) > 40, `green bar ${bar}`);
     assert.ok(await page.locator('header [data-testid="ccy-menu"]').count());
     assert.ok(await page.locator('[data-testid="pot-card"] .money-slash').count());
+    assert.ok(await page.locator('[data-testid="pot-card"] [data-action="refresh-rates"]').count());
+    assert.ok(await page.locator('[data-testid="pot-card"] [data-action="open-rates"]').count());
     assert.match(await page.locator('[data-testid="who-spent"]').innerText(), /฿/);
     await page.click('header [data-action="cycle-or-pick-ccy"]');
     await page.waitForFunction(() => {
@@ -463,9 +465,14 @@ async function main() {
 
     await page.click('[data-tab="results"]');
     await page.waitForSelector('[data-testid="ccy-menu"]');
+    await page.waitForSelector('[data-testid="results-trip"]');
     await page.waitForSelector('[data-testid="results-mine"]');
     await page.waitForSelector('[data-testid="results-linked"]');
     await page.waitForSelector('[data-testid="results-cats"]');
+    assert.match(await page.locator('[data-testid="results-trip"]').innerText(), /Вся поездка/);
+    assert.match(await page.locator('[data-testid="results-group"]').innerText(), /Мои траты/);
+    assert.equal(await page.locator('.rate-actions').count(), 0);
+    assert.equal(await page.locator('[data-action="refresh-rates"]').count(), 0);
     assert.ok(await page.locator('.cat-spend-row').count());
     assert.equal(await page.locator('.debt-names').count(), 0);
     await page.click('[data-testid="ccy-menu"] [data-action="cycle-or-pick-ccy"]');
