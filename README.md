@@ -17,6 +17,7 @@ Telegram Mini App для месячного падел-турнира на тр�
 | `demo/` | Кликабельный прототип на тестовых данных (не боевой код) |
 | `apps/api/prisma/schema.prisma` | Схема БД (Prisma 6) |
 | `tracker/` | Офлайн-трекер мини-турнира (падел/теннис), только браузер |
+| `split-money-travel/` | Офлайн-SPA для финансов совместных поездок, только браузер |
 | `.cursor/rules/project.mdc` | Правила для Cursor |
 
 Клубы, партнёры и фамилии в макетах — заглушки. Реальные названия вносит администратор.
@@ -27,10 +28,22 @@ Telegram Mini App для месячного падел-турнира на тр�
 |---|---|
 | Постоянное демо (без сервера) | https://wraggde1327.github.io/padel-irkutsk/ |
 | Трекер мини-турнира | https://wraggde1327.github.io/padel-irkutsk/tracker/ |
+| Split Money Travel | https://wraggde1327.github.io/padel-irkutsk/split-money-travel/ |
 | Код на GitHub | https://github.com/wraggde1327/padel-irkutsk |
 | Живое приложение (API + БД) | временный туннель — спросите агента или поднимите `pnpm --filter api start` |
 
 На Pages — только просмотр Mini App. Вход, запись и админка работают на живом API.
+
+## Split Money Travel
+
+Отдельное статическое приложение в `split-money-travel/` (HTML/CSS/JS, без бэкенда). Несколько поездок в `localStorage`, общак, личные расходы, долги и курсы валют. После мержа в `main` GitHub Actions копирует его в артефакт Pages как `/split-money-travel/`.
+
+Открыть: [https://wraggde1327.github.io/padel-irkutsk/split-money-travel/](https://wraggde1327.github.io/padel-irkutsk/split-money-travel/)
+
+```bash
+node --test split-money-travel/test/money.test.mjs split-money-travel/test/calc.test.mjs split-money-travel/test/currency.test.mjs split-money-travel/test/store.test.mjs
+node split-money-travel/test/e2e.mjs
+```
 
 ## Трекер мини-турнира
 
