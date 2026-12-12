@@ -25,6 +25,7 @@ import {
   formatMoney,
   nextDisplayCurrency,
   parseAmountInput,
+  quickCurrencyOrder,
   splitEvenly,
   splitsForMembers,
   splitsSum,
@@ -35,10 +36,12 @@ import { ru, t } from './i18n.js';
 
 const root = document.getElementById('app');
 const fileInput = document.getElementById('import-file');
+const CCY_HOLD_MS = 420;
 let store = loadState();
 let lastPaintKey = '';
 let chromeObserver = null;
 let pendingImport = null;
+let ccyHold = null;
 
 function pageScroller() {
   return document.scrollingElement || document.documentElement;
@@ -89,6 +92,72 @@ function displayOf(t0 = trip()) {
   const cur = store.ui.displayCurrency;
   if (cur && cycle.includes(cur)) return cur;
   return t0.baseCurrency || cycle[0];
+}
+
+function clearCcyHold() {
+  if (ccyHold?.timer) window.clearTimeout(ccyHold.timer);
+  ccyHold = null;
+}
+
+function cycleDisplayCcy() {
+  const t0 = trip();
+  if (!t0) return;
+  const cycle = displayCycle(t0.baseCurrency, t0.localCurrency, t0.cycleExtraCodes);
+  store.ui.displayCurrency = nextDisplayCurrency(displayOf(t0), cycle);
+  store.ui.ccyMenu = null;
+  paint();
+}
+
+function cycleSheetCcy() {
+  const sheet = store.ui.sheet;
+  const t0 = trip();
+  if (!sheet || !t0) return;
+  sheetAmountFromDom();
+  const cycle = quickCurrencyOrder(t0.baseCurrency || 'RUB', t0.localCurrency || 'THB');
+  sheet.currency = nextDisplayCurrency(sheet.currency, cycle);
+  store.ui.ccyMenu = null;
+  paint();
+}
+
+function onCcyPointerDown(event) {
+  const btn = event.target.closest?.('[data-action="cycle-or-pick-ccy"]');
+  if (!btn || (event.button != null && event.button !== 0)) return;
+  const menuId = btn.dataset.menu || 'display';
+  if (store.ui.ccyMenu === menuId) {
+    clearCcyHold();
+    store.ui.ccyMenu = null;
+    paint();
+    return;
+  }
+  clearCcyHold();
+  const kind = menuId === 'sheet' ? 'sheet' : 'display';
+  ccyHold = {
+    kind,
+    menuId,
+    opened: false,
+    timer: window.setTimeout(() => {
+      if (!ccyHold) return;
+      ccyHold.opened = true;
+      store.ui.ccyMenu = menuId;
+      paint();
+    }, CCY_HOLD_MS),
+  };
+}
+
+function onCcyPointerUp(event) {
+  if (!ccyHold) return;
+  const hold = ccyHold;
+  window.clearTimeout(hold.timer);
+  ccyHold = null;
+  if (hold.opened) return;
+  const el = typeof event.clientX === 'number' ? document.elementFromPoint(event.clientX, event.clientY) : null;
+  if (!el?.closest?.('[data-action="cycle-or-pick-ccy"]')) return;
+  if (hold.kind === 'sheet') cycleSheetCcy();
+  else cycleDisplayCcy();
+}
+
+function onCcyPointerCancel() {
+  clearCcyHold();
 }
 
 function toast(message) {
@@ -274,6 +343,7 @@ function openExpense(op) {
       paidEqual: false,
       coverShares: (op.coverShares || []).map((s) => ({ ...s })),
       coverTouched: Boolean(op.coverShares?.length),
+      forSelf: Boolean(op.forSelf),
       error: '',
     };
   } else {
@@ -298,10 +368,30 @@ function openExpense(op) {
       paidEqual: false,
       coverShares: mePaysAll(0, members, me),
       coverTouched: false,
+      forSelf: false,
       error: '',
     };
   }
   paint();
+}
+
+function applyForSelf() {
+  const t0 = trip();
+  const sheet = store.ui.sheet;
+  if (!t0 || !sheet || sheet.type !== 'expense') return;
+  const me = tripMeId(t0) || t0.members[0]?.id || null;
+  if (!me) return;
+  sheet.forSelf = true;
+  sheet.selectedIds = [me];
+  sheet.splitTouched = false;
+  sheet.account = ACCOUNT.PERSONAL;
+  sheet.payerIds = [me];
+  sheet.payerId = me;
+  sheet.paidTouched = false;
+  sheet.paidEqual = false;
+  sheet.coverShares = [];
+  sheet.coverTouched = false;
+  refreshExpenseSplits();
 }
 
 function refreshExpenseSplits() {
@@ -321,17 +411,20 @@ function refreshPaidShares() {
   const sheet = store.ui.sheet;
   if (!sheet || sheet.type !== 'expense') return;
   const total = Math.round(Number(sheet.amountMinor) || 0);
-  const selected = sheet.selectedIds || [];
   const me = tripMeId();
-  const ids = [...new Set([...(me ? [me] : []), ...selected])];
-  if (sheet.paidTouched) {
-    sheet.paidShares = splitsForMembers(total, ids, sheet.paidShares).splits;
-  } else if (sheet.paidEqual) {
-    sheet.paidShares = splitEvenly(total, selected.length ? selected : ids);
-  } else {
-    sheet.paidShares = mePaysAll(total, ids, me);
+  let payers = [...new Set(sheet.payerIds || [])].filter(Boolean);
+  if (!payers.length) payers = me ? [me] : [];
+  sheet.payerIds = payers;
+  if (!payers.length) {
+    sheet.paidShares = [];
+    sheet.payerId = null;
+    return;
   }
-  sheet.payerIds = (sheet.paidShares || []).filter((row) => row.amountMinor > 0).map((row) => row.memberId);
+  if (sheet.paidTouched) {
+    sheet.paidShares = splitsForMembers(total, payers, sheet.paidShares).splits;
+  } else {
+    sheet.paidShares = splitEvenly(total, payers);
+  }
   sheet.payerId = sheet.payerIds[0] || null;
 }
 
@@ -410,6 +503,7 @@ function saveExpense() {
     paidShares: sheet.account === ACCOUNT.PERSONAL ? sheet.paidShares || [] : [],
     coverShares: sheet.account === ACCOUNT.PERSONAL ? [] : (sheet.coverShares || []).filter((row) => row.amountMinor),
     splits: sheet.splits,
+    forSelf: Boolean(sheet.forSelf),
   };
   if (sheet.editingId) updateOperation(t0, sheet.editingId, payload);
   else addOperation(t0, payload);
@@ -610,6 +704,14 @@ function onClick(event) {
   const btn = event.target.closest('[data-action]');
   if (!btn) return;
   const action = btn.dataset.action;
+  if (action === 'cycle-or-pick-ccy') {
+    if (event.detail === 0) {
+      const menuId = btn.dataset.menu || 'display';
+      if (menuId === 'sheet') cycleSheetCcy();
+      else cycleDisplayCcy();
+    }
+    return;
+  }
   if (action === 'backdrop') {
     if (event.target === btn) closeOverlays();
     paint();
@@ -799,16 +901,23 @@ function onClick(event) {
   }
   if (action === 'sheet-account') {
     store.ui.sheet.account = btn.dataset.id;
+    store.ui.sheet.forSelf = false;
     store.ui.sheet.paidTouched = false;
     store.ui.sheet.paidEqual = false;
     store.ui.sheet.coverTouched = false;
+    if (btn.dataset.id === ACCOUNT.PERSONAL) {
+      const me = tripMeId();
+      if (!(store.ui.sheet.payerIds || []).length) store.ui.sheet.payerIds = me ? [me] : [];
+    }
     refreshExpenseSplits();
     paint();
     return;
   }
   if (action === 'sheet-paid-me') {
+    const me = tripMeId();
     store.ui.sheet.paidTouched = false;
     store.ui.sheet.paidEqual = false;
+    store.ui.sheet.payerIds = me ? [me] : [];
     refreshPaidShares();
     paint();
     return;
@@ -816,6 +925,14 @@ function onClick(event) {
   if (action === 'sheet-paid-equal') {
     store.ui.sheet.paidTouched = false;
     store.ui.sheet.paidEqual = true;
+    store.ui.sheet.payerIds = [...(store.ui.sheet.selectedIds || [])];
+    refreshPaidShares();
+    paint();
+    return;
+  }
+  if (action === 'sheet-paid-custom') {
+    store.ui.sheet.paidTouched = true;
+    store.ui.sheet.paidEqual = false;
     refreshPaidShares();
     paint();
     return;
@@ -836,13 +953,17 @@ function onClick(event) {
     return;
   }
   if (action === 'sheet-toggle-payer') {
+    const id = btn.dataset.id;
     const set = new Set(store.ui.sheet.payerIds || []);
-    if (set.has(btn.dataset.id)) set.delete(btn.dataset.id);
-    else set.add(btn.dataset.id);
+    if (set.has(id)) {
+      if (set.size <= 1) return;
+      set.delete(id);
+    } else {
+      set.add(id);
+    }
     store.ui.sheet.payerIds = [...set];
     store.ui.sheet.payerId = store.ui.sheet.payerIds[0] || null;
-    store.ui.sheet.paidEqual = true;
-    store.ui.sheet.paidTouched = false;
+    if (!store.ui.sheet.paidTouched) store.ui.sheet.paidEqual = true;
     refreshPaidShares();
     paint();
     return;
@@ -856,7 +977,13 @@ function onClick(event) {
     paint();
     return;
   }
+  if (action === 'sheet-for-self') {
+    applyForSelf();
+    paint();
+    return;
+  }
   if (action === 'sheet-for-all') {
+    store.ui.sheet.forSelf = false;
     store.ui.sheet.selectedIds = trip().members.map((m) => m.id);
     store.ui.sheet.splitTouched = false;
     refreshExpenseSplits();
@@ -866,20 +993,35 @@ function onClick(event) {
   if (action === 'sheet-toggle-member') {
     const id = btn.dataset.id;
     const set = new Set(store.ui.sheet.selectedIds || []);
-    if (set.has(id)) set.delete(id);
-    else set.add(id);
+    if (set.has(id)) {
+      if (set.size <= 1) return;
+      set.delete(id);
+    } else {
+      set.add(id);
+      store.ui.sheet.forSelf = false;
+    }
     store.ui.sheet.selectedIds = [...set];
     refreshExpenseSplits();
     paint();
     return;
   }
   if (action === 'sheet-equalize') {
+    if (store.ui.sheet.forSelf) {
+      store.ui.sheet.forSelf = false;
+      store.ui.sheet.selectedIds = trip().members.map((m) => m.id);
+      store.ui.sheet.account = ACCOUNT.SHARED;
+    }
     store.ui.sheet.splitTouched = false;
     refreshExpenseSplits();
     paint();
     return;
   }
   if (action === 'sheet-split-mode') {
+    if (store.ui.sheet.forSelf) {
+      store.ui.sheet.forSelf = false;
+      store.ui.sheet.selectedIds = trip().members.map((m) => m.id);
+      store.ui.sheet.account = ACCOUNT.SHARED;
+    }
     store.ui.sheet.splitTouched = btn.dataset.id === 'custom';
     refreshExpenseSplits();
     paint();
@@ -1210,6 +1352,12 @@ async function onImportFile(event) {
 }
 
 root?.addEventListener('click', onClick);
+root?.addEventListener('pointerdown', onCcyPointerDown);
+window.addEventListener('pointerup', onCcyPointerUp);
+window.addEventListener('pointercancel', onCcyPointerCancel);
+root?.addEventListener('contextmenu', (event) => {
+  if (event.target.closest?.('[data-action="cycle-or-pick-ccy"]')) event.preventDefault();
+});
 root?.addEventListener('input', onInput);
 root?.addEventListener('change', onChange);
 root?.addEventListener('submit', onSubmit);

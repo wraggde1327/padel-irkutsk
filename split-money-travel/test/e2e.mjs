@@ -224,6 +224,15 @@ async function shot(page, name) {
   return local;
 }
 
+async function longPress(page, locator) {
+  const box = await locator.boundingBox();
+  assert.ok(box, 'longPress: no box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await page.mouse.up();
+}
+
 async function seedDemo(page) {
   await page.evaluate(
     ({ key, store }) => {
@@ -271,7 +280,7 @@ async function main() {
     await page.click('[data-action="open-topup"]');
     await page.waitForSelector('#sheet-amount');
     await page.fill('#sheet-amount', '80000');
-    await page.click('[data-action="toggle-ccy-menu"]');
+    await longPress(page, page.locator('.picker-sheet [data-action="cycle-or-pick-ccy"]'));
     await page.waitForSelector('[data-action="sheet-currency"][data-code="RUB"]');
     await page.click('[data-action="sheet-currency"][data-code="RUB"]');
     await page.click('[data-action="topup-save"]');
@@ -318,20 +327,68 @@ async function main() {
     await page.waitForSelector('.picker-sheet', { state: 'detached' });
 
     await seedDemo(page);
+    assert.ok(await page.locator('.op-amt.is-minus').count());
+    assert.ok(await page.locator('.op-amt.is-loan').count());
+    assert.match(await page.locator('.op-row:has-text("Снорклинг") .op-who').innerText(), /Саша/);
+    assert.match(await page.locator('.op-row:has-text("Ужин на пляже") .op-who').innerText(), /Все/);
     await page.click('text=Ужин на пляже');
     await page.waitForSelector('.op-row.is-open .op-edit');
     const editBox = await page.locator('.op-row.is-open .op-edit').boundingBox();
     assert.ok(editBox && editBox.height <= 48 && editBox.width <= 90, `edit btn too large ${JSON.stringify(editBox)}`);
     const bar = await page.locator('.pot-bar-fill').evaluate((el) => el.style.width);
     assert.ok(Number.parseFloat(bar) > 40, `green bar ${bar}`);
+    assert.ok(await page.locator('header [data-testid="ccy-menu"]').count());
+    assert.ok(await page.locator('[data-testid="pot-card"] .money-slash').count());
+    assert.match(await page.locator('[data-testid="who-spent"]').innerText(), /฿/);
+    await page.click('header [data-action="cycle-or-pick-ccy"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="pot-card"] .money-main');
+      return el && /฿/.test(el.textContent || '');
+    });
+    await longPress(page, page.locator('header [data-action="cycle-or-pick-ccy"]'));
+    await page.waitForSelector('[data-action="set-display"][data-code="RUB"]');
+    await page.click('[data-action="set-display"][data-code="RUB"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="pot-card"] .money-main');
+      return el && /₽/.test(el.textContent || '');
+    });
     await shot(page, 'mobile-390-home-pot-edit.png');
 
     await page.click('[data-action="open-expense"]');
     await page.fill('#sheet-amount', '10000');
     await page.click('[data-action="expense-next"]');
+    await page.waitForSelector('[data-testid="who-for-label"]');
+    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /За кого 4/);
     await page.click('[data-action="sheet-account"][data-id="personal"]');
     await page.waitForSelector('[data-testid="who-paid"]');
     await page.waitForSelector('[data-testid="expense-review"]');
+    assert.match(await page.locator('[data-testid="who-paid-label"]').innerText(), /Кто платил 1/);
+    await page.click('[data-testid="who-paid"] [data-id="m2"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="who-paid-label"]');
+      return el && /Кто платил 2/.test(el.textContent || '');
+    });
+    assert.equal(await page.locator('[data-testid="who-paid"] .people-cell.is-on').count(), 2);
+    await page.click('[data-testid="who-paid"] [data-id="m3"]');
+    await page.click('[data-testid="who-paid"] [data-id="m4"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="who-paid-label"]');
+      return el && /Кто платил 4/.test(el.textContent || '');
+    });
+    assert.equal(await page.locator('[data-testid="who-paid"] .people-cell.is-on').count(), 4);
+    await page.click('[data-testid="who-participated"] [data-id="m2"]');
+    await page.click('[data-testid="who-participated"] [data-id="m3"]');
+    await page.click('[data-testid="who-participated"] [data-id="m4"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="who-for-label"]');
+      return el && /За кого 1/.test(el.textContent || '');
+    });
+    await page.click('[data-action="sheet-for-all"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="who-for-label"]');
+      return el && /За кого 4/.test(el.textContent || '');
+    });
+    await page.locator('[data-testid="who-paid"]').evaluate((el) => el.scrollIntoView({ block: 'end' }));
     await shot(page, 'mobile-390-expense-who-paid.png');
     await page.click('[data-action="sheet-account"][data-id="shared"]');
     await page.click('[data-action="sheet-split-mode"][data-id="custom"]');
@@ -341,34 +398,59 @@ async function main() {
     await shot(page, 'mobile-390-expense-manual-split.png');
     await page.click('[data-action="close-sheet"]');
 
+    await page.click('[data-action="open-expense"]');
+    await page.fill('#sheet-amount', '350');
+    await page.click('[data-action="expense-next"]');
+    await page.waitForSelector('[data-testid="for-self"]');
+    await page.click('[data-testid="for-self"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="who-for-label"]');
+      return el && /За кого 1/.test(el.textContent || '');
+    });
+    assert.equal(await page.locator('[data-testid="who-paid"]').count(), 0);
+    await shot(page, 'mobile-390-expense-for-self.png');
+    await page.click('[data-action="close-sheet"]');
+
     await page.click('[data-tab="accounts"]');
     await page.waitForSelector('.balance-row');
     assert.match(await page.locator('h1').innerText(), /Счета/);
-    assert.ok(await page.locator('.spent-line').count());
+    assert.ok(await page.locator('.paid-pair').count());
+    assert.ok(await page.locator('.debt-kind').count());
+    assert.match(await page.locator('.debt-kind').first().innerText(), /переплата|долг|в расчёте/);
+    assert.equal(await page.locator('[data-testid="pot-card"]').count(), 0);
+    assert.ok(await page.locator('[data-testid="who-owes"]').count());
+    assert.ok(await page.locator('.debt-names').count());
+    assert.equal(await page.locator('.contrib').count(), 0);
     assert.equal(await page.locator('[data-testid="members-card"]').count(), 0);
     await shot(page, 'mobile-390-accounts-balances.png');
     await page.click('[data-action="toggle-members"]');
     await page.waitForSelector('.member-row');
-    assert.ok(await page.locator('.pair-note, .badge').count());
+    assert.ok(await page.locator('.pair-tag, .badge').count());
     await shot(page, 'mobile-390-accounts.png');
+    await page.waitForSelector('[data-action="open-settle"]');
+    assert.match(await page.locator('[data-action="open-settle"]').first().getAttribute('aria-label'), /Рассчитаться/);
+    assert.equal((await page.locator('[data-action="open-settle"]').first().innerText()).trim(), '');
+    await page.click('[data-action="open-settle"]');
+    await page.waitForSelector('#sheet-amount');
+    assert.match(await page.locator('.picker-sheet h2').innerText(), /Рассчитаться/);
+    await shot(page, 'mobile-390-accounts-settle.png');
+    await page.fill('#sheet-amount', '500');
+    await page.click('[data-action="settle-save"]');
+    await page.waitForSelector('.picker-sheet', { state: 'detached' });
 
     await page.click('[data-tab="results"]');
     await page.waitForSelector('[data-testid="ccy-menu"]');
-    await page.click('[data-testid="ccy-menu"] [data-action="toggle-ccy-menu"]');
-    await page.waitForSelector('[data-action="set-display"][data-code="THB"]');
-    await page.click('[data-action="set-display"][data-code="THB"]');
+    await page.waitForSelector('[data-testid="results-mine"]');
+    await page.waitForSelector('[data-testid="results-linked"]');
+    await page.waitForSelector('[data-testid="results-cats"]');
+    assert.ok(await page.locator('.cat-spend-row').count());
+    assert.equal(await page.locator('.debt-names').count(), 0);
+    await page.click('[data-testid="ccy-menu"] [data-action="cycle-or-pick-ccy"]');
     await page.waitForFunction(() => {
       const el = document.querySelector('[data-testid="money-pair"] .money-main');
       return el && /฿/.test(el.textContent || '');
     });
-    await page.waitForSelector('[data-action="open-settle"]');
-    await page.click('[data-action="open-settle"]');
-    await page.waitForSelector('#sheet-amount');
-    assert.match(await page.locator('.picker-sheet h2').innerText(), /Рассчитаться/);
-    await shot(page, 'mobile-390-results-settle.png');
-    await page.fill('#sheet-amount', '500');
-    await page.click('[data-action="settle-save"]');
-    await page.waitForSelector('.picker-sheet', { state: 'detached' });
+    await shot(page, 'mobile-390-results.png');
 
     await page.click('[data-tab="home"]');
     await page.click('text=Ужин на пляже');

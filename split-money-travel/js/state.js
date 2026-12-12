@@ -99,6 +99,7 @@ export function normalizeOp(raw, fallbackId) {
     description: typeof raw?.description === 'string' ? raw.description : '',
     category: typeof raw?.category === 'string' ? raw.category : 'other',
     account: raw?.account === 'personal' ? 'personal' : 'shared',
+    forSelf: Boolean(raw?.forSelf),
     payerId: typeof raw?.payerId === 'string' ? raw.payerId : Array.isArray(raw?.payerIds) ? raw.payerIds[0] || null : null,
     payerIds: Array.isArray(raw?.payerIds)
       ? raw.payerIds.filter((id) => typeof id === 'string' && id)

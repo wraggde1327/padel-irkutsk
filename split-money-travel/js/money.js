@@ -9,7 +9,7 @@ export const CURRENCIES = [
   { code: 'EUR', symbol: '€', name: 'Евро' },
   { code: 'TRY', symbol: '₺', name: 'Турецкая лира' },
   { code: 'AED', symbol: 'AED', name: 'Дирхам ОАЭ' },
-  { code: 'CNY', symbol: 'CN¥', name: 'Юань' },
+  { code: 'CNY', symbol: '元', name: 'Юань' },
   { code: 'VND', symbol: '₫', name: 'Донг' },
   { code: 'GBP', symbol: '£', name: 'Фунт стерлингов' },
   { code: 'JPY', symbol: '¥', name: 'Иена' },
