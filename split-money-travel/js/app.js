@@ -26,7 +26,7 @@ import {
   formatMoney,
   nextDisplayCurrency,
   parseAmountInput,
-  quickCurrencyOrder,
+  currencyPickerCodes,
   isPositiveMinor,
   selectedIdsAfterAmount,
   splitEvenly,
@@ -287,7 +287,12 @@ function cycleSheetCcy() {
   const t0 = trip();
   if (!sheet || !t0) return;
   sheetAmountFromDom();
-  const cycle = quickCurrencyOrder(t0.baseCurrency || 'RUB', t0.localCurrency || 'THB');
+  const cycle = currencyPickerCodes(
+    t0.baseCurrency || 'RUB',
+    t0.localCurrency || 'THB',
+    t0.cycleExtraCodes,
+    sheet.currency,
+  );
   sheet.currency = nextDisplayCurrency(sheet.currency, cycle);
   store.ui.ccyMenu = null;
   paint();

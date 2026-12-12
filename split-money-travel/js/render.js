@@ -11,7 +11,7 @@ import {
   formatMoney,
   formatRate,
   POPULAR_CURRENCIES,
-  quickCurrencyOrder,
+  currencyPickerCodes,
   ratesWithSpread,
   secondaryDisplayCurrency,
   splitDiff,
@@ -775,7 +775,12 @@ function nameLine(trip, name, id, { pair = false } = {}) {
 }
 
 function amountField(sheet, trip, { id = 'sheet-amount', menuOpen = false } = {}) {
-  const codes = quickCurrencyOrder(trip?.baseCurrency || 'RUB', trip?.localCurrency || 'THB');
+  const codes = currencyPickerCodes(
+    trip?.baseCurrency || 'RUB',
+    trip?.localCurrency || 'THB',
+    trip?.cycleExtraCodes,
+    sheet?.currency,
+  );
   return `
     <div class="field amount-field">
       <span>${esc(ru.amount)}</span>
@@ -1239,7 +1244,7 @@ function simpleOpSheet(trip, sheet, ccyMenu) {
       </div>
       <p class="field-label">${esc(ru.cycleTitle)}</p>
       <p class="hint tight">${esc(ru.cycleHint)} ${esc(ru.cycleLocked)}.</p>
-      <div class="pill-row">
+      <div class="pill-row" data-testid="cycle-extras">
         ${extras
           .map((code) => {
             const on = onExtras.has(code) ? ' is-on' : '';

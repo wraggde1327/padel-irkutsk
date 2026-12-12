@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import {
   convertMinor,
   currencySymbol,
+  currencyPickerCodes,
   displayCycle,
+  extraCycleOptions,
   equalizeSelected,
   formatMoney,
   nextDisplayCurrency,
@@ -108,10 +110,26 @@ test('scaleSplits keeps proportions and total', () => {
   assert.ok(out.every((row) => row.amountMinor === 1000));
 });
 
-test('currency icons: home, trip, USD, EUR without dupes', () => {
-  assert.deepEqual(quickCurrencyOrder('RUB', 'THB'), ['RUB', 'THB', 'USD', 'EUR']);
+test('currency cycle defaults to home + trip, extras after', () => {
+  assert.deepEqual(quickCurrencyOrder('RUB', 'THB'), ['RUB', 'THB']);
   assert.deepEqual(quickCurrencyOrder('USD', 'EUR'), ['USD', 'EUR']);
-  assert.deepEqual(quickCurrencyOrder('CNY', 'CNY'), ['CNY', 'USD', 'EUR']);
+  assert.deepEqual(quickCurrencyOrder('CNY', 'CNY'), ['CNY']);
+  assert.deepEqual(quickCurrencyOrder('RUB', 'THB', ['USD']), ['RUB', 'THB', 'USD']);
+  assert.deepEqual(displayCycle('RUB', 'THB', []), ['RUB', 'THB']);
+  assert.deepEqual(displayCycle('RUB', 'THB', ['EUR']), ['RUB', 'THB', 'EUR']);
+  assert.deepEqual(displayCycle('RUB', 'THB', ['USD', 'RUB']), ['RUB', 'THB', 'USD']);
+  assert.equal(nextDisplayCurrency('RUB', ['RUB', 'THB']), 'THB');
+  assert.equal(nextDisplayCurrency('THB', ['RUB', 'THB']), 'RUB');
+});
+
+test('USD and EUR are extra options, not locked', () => {
+  const extras = extraCycleOptions('RUB', 'THB');
+  assert.ok(extras.includes('USD'));
+  assert.ok(extras.includes('EUR'));
+  assert.equal(extras.includes('RUB'), false);
+  assert.equal(extras.includes('THB'), false);
+  assert.deepEqual(currencyPickerCodes('RUB', 'THB', [], 'USD'), ['RUB', 'THB', 'USD']);
+  assert.deepEqual(currencyPickerCodes('RUB', 'THB', ['EUR'], 'EUR'), ['RUB', 'THB', 'EUR']);
 });
 
 test('yuan uses 元, yen keeps ¥', () => {
@@ -121,11 +139,9 @@ test('yuan uses 元, yen keeps ¥', () => {
   assert.equal(formatMoney(10000, 'CNY').includes('CN¥'), false);
 });
 
-test('click cycle defaults to home + trip + USD, extras after', () => {
-  assert.deepEqual(displayCycle('RUB', 'THB', []), ['RUB', 'THB', 'USD']);
-  assert.deepEqual(displayCycle('RUB', 'THB', ['EUR']), ['RUB', 'THB', 'USD', 'EUR']);
-  assert.equal(nextDisplayCurrency('RUB', ['RUB', 'THB', 'USD']), 'THB');
-  assert.equal(nextDisplayCurrency('USD', ['RUB', 'THB', 'USD']), 'RUB');
+test('click cycle follows displayCycle list', () => {
+  assert.equal(nextDisplayCurrency('USD', ['RUB', 'THB']), 'RUB');
+  assert.equal(nextDisplayCurrency('EUR', ['RUB', 'THB', 'EUR']), 'RUB');
 });
 
 test('secondary line: trip under home, home under anything else', () => {

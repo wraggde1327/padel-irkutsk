@@ -380,6 +380,8 @@ async function main() {
     await page.fill('#sheet-amount', '80000');
     await longPress(page, page.locator('.picker-sheet [data-action="cycle-or-pick-ccy"]'));
     await page.waitForSelector('[data-action="sheet-currency"][data-code="RUB"]');
+    const topupCodes = await page.locator('[data-action="sheet-currency"]').evaluateAll((els) => els.map((el) => el.dataset.code));
+    assert.deepEqual(topupCodes, ['RUB', 'THB']);
     await tap(page, '[data-action="sheet-currency"][data-code="RUB"]');
     await tap(page, '[data-action="topup-save"]');
     await page.waitForSelector('[data-testid="pot-card"]');
@@ -393,6 +395,15 @@ async function main() {
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'sheet-amount');
     assert.equal(await page.locator('#sheet-amount').inputValue(), '');
     assert.equal(await page.locator('#sheet-amount').getAttribute('placeholder'), '0');
+    await longPress(page, page.locator('.picker-sheet [data-action="cycle-or-pick-ccy"]'));
+    await page.waitForSelector('[data-action="sheet-currency"]');
+    const expenseTwo = await page.locator('[data-action="sheet-currency"]').evaluateAll((els) => els.map((el) => el.dataset.code));
+    assert.deepEqual(expenseTwo, ['RUB', 'THB']);
+    assert.equal(expenseTwo.includes('USD'), false);
+    assert.equal(expenseTwo.includes('EUR'), false);
+    await shot(page, 'mobile-390-expense-ccy-two.png');
+    await tap(page, '.picker-sheet [data-action="cycle-or-pick-ccy"]');
+    await page.waitForSelector('[data-action="sheet-currency"]', { state: 'detached' });
     await shot(page, 'mobile-390-expense-amount-placeholder.png');
     await page.fill('#sheet-amount', '0.');
     await tap(page, '[data-action="sheet-category"][data-id="food"]');
@@ -643,6 +654,10 @@ async function main() {
     });
     await longPress(page, page.locator('header [data-action="cycle-or-pick-ccy"]'));
     await page.waitForSelector('[data-action="set-display"][data-code="RUB"]');
+    const homeCodes = await page.locator('[data-action="set-display"]').evaluateAll((els) => els.map((el) => el.dataset.code));
+    assert.deepEqual(homeCodes, ['RUB', 'THB']);
+    assert.equal(homeCodes.includes('USD'), false);
+    await shot(page, 'mobile-390-home-ccy-two.png');
     await tap(page, '[data-action="set-display"][data-code="RUB"]');
     await page.waitForFunction(() => {
       const el = document.querySelector('[data-testid="pot-card"] .money-main');
@@ -650,7 +665,28 @@ async function main() {
     });
     await shot(page, 'mobile-390-home-pot-edit.png');
 
+    await tap(page, '[data-action="open-settings"]');
+    await waitSheetSettled(page);
+    await page.waitForSelector('[data-testid="cycle-extras"]');
+    assert.match(await page.locator('.picker-sheet').innerText(), /Всегда только своя и валюта поездки/);
+    assert.ok(await page.locator('[data-action="cycle-extra"][data-code="USD"]').count());
+    assert.ok(await page.locator('[data-action="cycle-extra"][data-code="EUR"]').count());
+    assert.equal(await page.locator('[data-action="cycle-extra"][data-code="USD"]').evaluate((el) => el.classList.contains('is-on')), false);
+    await shot(page, 'mobile-390-settings-cycle.png');
+    await tap(page, '[data-action="cycle-extra"][data-code="USD"]');
+    await page.waitForFunction(() => document.querySelector('[data-action="cycle-extra"][data-code="USD"]')?.classList.contains('is-on'));
+    await tap(page, '[data-action="settings-save"]');
+    await page.waitForSelector('.picker-sheet', { state: 'detached' });
+
     await tap(page, '[data-action="open-expense"]');
+    await waitSheetSettled(page);
+    await longPress(page, page.locator('.picker-sheet [data-action="cycle-or-pick-ccy"]'));
+    await page.waitForSelector('[data-action="sheet-currency"][data-code="USD"]');
+    const expenseThree = await page.locator('[data-action="sheet-currency"]').evaluateAll((els) => els.map((el) => el.dataset.code));
+    assert.deepEqual(expenseThree, ['RUB', 'THB', 'USD']);
+    await shot(page, 'mobile-390-expense-ccy-three.png');
+    await tap(page, '.picker-sheet [data-action="cycle-or-pick-ccy"]');
+    await page.waitForSelector('[data-action="sheet-currency"]', { state: 'detached' });
     await page.fill('#sheet-amount', '10000');
     await tap(page, '[data-action="expense-next"]');
     await page.waitForSelector('[data-testid="who-for-label"]');
