@@ -423,15 +423,13 @@ async function main() {
       const kb = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-inset')) || 0;
       const padVar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-pad')) || 0;
       const acc = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-accessory')) || 0;
-      const footer = document.querySelector('.picker-sheet .sheet-footer');
-      const footerTop = footer ? footer.getBoundingClientRect().top : vvH;
       const backdrop = document.querySelector('.picker-backdrop');
       const pad = backdrop ? parseFloat(getComputedStyle(backdrop).paddingBottom) : 0;
       const backH = backdrop ? backdrop.getBoundingClientRect().height : 0;
       const sheetEl = document.querySelector('[data-testid="picker-sheet"]');
       const sheetBox = sheetEl ? sheetEl.getBoundingClientRect() : { bottom: 0, top: 0 };
       const gap = vvBottom - sheetBox.bottom;
-      const limit = Math.min(vvH, footerTop) - 12;
+      const limit = vvH - 12;
       return (
         acc === 0 &&
         kb >= 80 &&
@@ -461,24 +459,29 @@ async function main() {
     assert.equal(await page.locator('[data-testid="who-participated"]').count(), 0);
     assert.match(await page.locator('[data-testid="pay-from-label"]').innerText(), /Откуда платим/);
     assert.match(await page.locator('[data-testid="pay-from"]').innerText(), /Общая касса[\s\S]*Личные счета/);
-    await page.waitForSelector('[data-testid="split-how"]');
-    assert.match(await page.locator('[data-testid="split-how"]').innerText(), /Поровну/);
-    assert.match(await page.locator('[data-testid="split-how"]').innerText(), /Вручную/);
-    assert.equal(await page.locator('[data-testid="split-equal"]').evaluate((el) => el.classList.contains('is-on')), true);
+    await page.waitForSelector('[data-testid="who-mode"]');
+    assert.match(await page.locator('[data-testid="who-mode"]').innerText(), /Все[\s\S]*Выбрать[\s\S]*За себя лично/);
+    assert.equal(await page.locator('[data-action="sheet-who"][data-id="all"]').evaluate((el) => el.classList.contains('is-on')), true);
+    assert.equal(await page.locator('[data-testid="split-how"]').count(), 0);
+    const chrome = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => {
+      const head = el.querySelector('.sheet-head');
+      const foot = el.querySelector('.sheet-footer');
+      const mid = el.querySelector('.sheet-scroll');
+      const cs = (node) => (node ? getComputedStyle(node) : null);
+      return {
+        sheetOverflow: getComputedStyle(el).overflowY,
+        padRight: parseFloat(getComputedStyle(el).paddingRight) || 0,
+        headPos: cs(head)?.position || '',
+        footPos: cs(foot)?.position || '',
+        midOverflow: cs(mid)?.overflowY || '',
+      };
+    });
+    assert.match(chrome.sheetOverflow, /auto|scroll/);
+    assert.ok(chrome.padRight >= 22, `sheet padding-right too tight ${chrome.padRight}`);
+    assert.ok(['static', 'relative'].includes(chrome.headPos), `head pinned ${chrome.headPos}`);
+    assert.ok(['static', 'relative'].includes(chrome.footPos), `footer pinned ${chrome.footPos}`);
+    assert.ok(!/auto|scroll/.test(chrome.midOverflow), `inner pane still scrolls ${chrome.midOverflow}`);
     await shot(page, 'mobile-390-expense-split-equal.png');
-    await tap(page, '[data-testid="split-custom"]');
-    await page.waitForSelector('[data-testid="who-splits"]');
-    assert.equal(await page.locator('[data-testid="split-custom"]').evaluate((el) => el.classList.contains('is-on')), true);
-    const customVals = await page.locator('[data-testid="who-splits"] .split-input').evaluateAll((els) =>
-      els.map((el) => ({ value: el.value, placeholder: el.getAttribute('placeholder') })),
-    );
-    assert.equal(customVals.length, 4);
-    assert.ok(customVals.every((row) => Number(String(row.value).replace(/\s/g, '').replace(',', '.')) === 1200));
-    await shot(page, 'mobile-390-expense-split-custom.png');
-    await tap(page, '[data-testid="split-equal"]');
-    await page.waitForFunction(() => !document.querySelector('[data-testid="who-splits"]'));
-    assert.equal(await page.locator('[data-testid="split-equal"]').evaluate((el) => el.classList.contains('is-on')), true);
-    assert.ok(await page.locator('[data-testid="split-equal-hint"]').count());
     const step2Geo = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => {
       const r = el.getBoundingClientRect();
       return { h: r.height, top: r.top, vh: window.innerHeight };

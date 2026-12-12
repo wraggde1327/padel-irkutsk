@@ -1245,6 +1245,8 @@ button.tiny-pair.money-tap { min-height: 36px; }
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
+  position: static;
+  flex: 0 0 auto;
 }
 .sheet-head h2 { margin: 0; font-size: 18px; }
 .rate-row { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 14px; font-weight: 600; }
@@ -1363,15 +1365,16 @@ html.is-sheet-open .tabs {
   max-width: 430px;
   max-height: min(92dvh, calc(100% - 8px));
   overflow-x: hidden;
-  overflow-y: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
   overscroll-behavior-y: contain;
   touch-action: pan-y;
   background: var(--card);
   border-radius: 20px 20px 16px 16px;
-  padding: 14px 16px calc(32px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  padding: 14px 24px calc(32px + var(--safe-bottom, env(safe-area-inset-bottom, 0px))) 16px;
   scroll-padding-top: 12px;
-  scroll-padding-bottom: 96px;
+  scroll-padding-bottom: 24px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1385,27 +1388,17 @@ html.is-sheet-open .tabs {
   min-height: 0;
 }
 .sheet-scroll {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  overscroll-behavior-y: contain;
-  touch-action: pan-y;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding-bottom: 4px;
-  scroll-padding-top: 12px;
-  scroll-padding-bottom: 96px;
 }
 html.is-keyboard .picker-sheet {
   padding-bottom: 8px;
   max-height: calc(100% - 8px);
-}
-html.is-keyboard .sheet-scroll {
-  padding-bottom: 8px;
 }
 @media (prefers-reduced-motion: reduce) {
   .picker-sheet.is-entering { animation: none; }
@@ -1419,18 +1412,13 @@ html.is-keyboard .sheet-scroll {
 }
 .sheet-footer {
   flex: 0 0 auto;
+  position: static;
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding-top: 4px;
 }
-.picker-sheet:not(:has(.sheet-scroll)) {
-  overflow-y: auto;
-}
 .picker-sheet:has(.ccy-menu.is-open) {
-  overflow: visible;
-}
-.picker-sheet:has(.ccy-menu.is-open) .sheet-scroll {
   overflow: visible;
 }
 

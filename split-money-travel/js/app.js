@@ -85,7 +85,7 @@ function lockDocumentScroll() {
 
 function readScrollState() {
   const page = document.getElementById('page-scroll');
-  const sheet = document.querySelector('.sheet-scroll') || document.querySelector('.picker-sheet');
+  const sheet = document.querySelector('.picker-sheet');
   return {
     page: page ? page.scrollTop : 0,
     sheet: sheet ? sheet.scrollTop : 0,
@@ -97,7 +97,7 @@ function restoreScroll(state, { keepPage, keepSheet }) {
     lockDocumentScroll();
     const page = document.getElementById('page-scroll');
     if (page) page.scrollTop = keepPage ? state.page : 0;
-    const sheet = document.querySelector('.sheet-scroll') || document.querySelector('.picker-sheet');
+    const sheet = document.querySelector('.picker-sheet');
     if (sheet && keepSheet) sheet.scrollTop = state.sheet;
   };
   apply();
@@ -154,7 +154,7 @@ function revealFocusedField() {
   const el = document.activeElement;
   if (!el || !el.matches?.('input, textarea, select')) return;
   const sheet = el.closest('.picker-sheet');
-  const scroller = el.closest('.sheet-scroll') || sheet || document.getElementById('page-scroll');
+  const scroller = sheet || document.getElementById('page-scroll');
   if (!scroller) {
     el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     return;
@@ -162,15 +162,13 @@ function revealFocusedField() {
   const vv = window.visualViewport;
   const viewTop = vv ? vv.offsetTop : 0;
   const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-  const footer = sheet?.querySelector('.sheet-footer');
-  const footerTop = footer ? footer.getBoundingClientRect().top : viewBottom;
   const field = focusedFieldBox(el);
   const box = scroller.getBoundingClientRect();
   const delta = scrollDeltaToReveal({
     fieldTop: field.top,
     fieldBottom: field.bottom,
     scrollerTop: box.top,
-    scrollerBottom: Math.min(box.bottom, footerTop),
+    scrollerBottom: box.bottom,
     viewTop,
     viewBottom,
     padTop: 16,
@@ -192,11 +190,7 @@ function scheduleRevealFocusedField() {
 function sheetScrollerFromEvent(target) {
   const node = target instanceof Element ? target : target?.parentElement;
   if (!(node instanceof Element)) return null;
-  const inner = node.closest('.sheet-scroll');
-  if (inner) return inner;
-  const sheet = node.closest('.picker-sheet');
-  if (!sheet || sheet.querySelector('.sheet-scroll')) return null;
-  return sheet;
+  return node.closest('.picker-sheet');
 }
 
 function freezeBackgroundScroll(top) {
@@ -1277,15 +1271,9 @@ function onClick(event) {
     paint();
     return;
   }
-  if (action === 'sheet-who' || action === 'sheet-for-self' || action === 'sheet-for-all') {
+  if (action === 'sheet-who' || action === 'sheet-for-self' || action === 'sheet-for-all' || action === 'sheet-equalize') {
     const mode = action === 'sheet-who' ? btn.dataset.id : action === 'sheet-for-self' ? 'self' : 'all';
     applyWhoMode(mode);
-    paint();
-    return;
-  }
-  if (action === 'sheet-equalize') {
-    store.ui.sheet.splitTouched = false;
-    refreshExpenseSplits();
     paint();
     return;
   }
@@ -1308,7 +1296,7 @@ function onClick(event) {
     return;
   }
   if (action === 'sheet-split-mode') {
-    store.ui.sheet.splitTouched = true;
+    applyWhoMode('pick');
     paint();
     return;
   }

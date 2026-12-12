@@ -794,41 +794,6 @@ function minorInput(valueMinor, action, id) {
   return `<input class="split-input" inputmode="decimal" data-action="${esc(action)}" data-id="${esc(id)}" value="${esc(amountInputText(valueMinor))}" placeholder="0" />`;
 }
 
-function splitRowsHtml(trip, sheet) {
-  const selected = new Set(sheet.selectedIds || []);
-  const byId = new Map((sheet.splits || []).map((row) => [row.memberId, row.amountMinor]));
-  const members = trip.members.filter((m) => selected.has(m.id));
-  return `<div class="select-list" data-testid="who-splits">
-    ${members
-      .map((m) => {
-        const amount = byId.get(m.id) || 0;
-        return `<div class="person-split is-custom">
-          <div class="person-row">
-            <span class="avatar">${esc(initials(m.name))}</span>
-            <span class="grow">${nameLine(trip, m.name, m.id)}</span>
-          </div>
-          ${minorInput(amount, 'sheet-split', m.id)}
-        </div>`;
-      })
-      .join('')}
-  </div>`;
-}
-
-function splitHowHtml(trip, sheet, per) {
-  const equal = !sheet.splitTouched;
-  return `
-    <p class="field-label" data-testid="split-how-label">${esc(ru.splitHow)}</p>
-    <div class="toggle-pair" data-testid="split-how">
-      <button class="tog${equal ? ' is-on' : ''}" type="button" data-action="sheet-equalize" data-testid="split-equal">${esc(ru.splitEqual)}</button>
-      <button class="tog${equal ? '' : ' is-on'}" type="button" data-action="sheet-split-mode" data-testid="split-custom">${esc(ru.splitCustom)}</button>
-    </div>
-    ${
-      equal
-        ? `<p class="hint tight" data-testid="split-equal-hint">${esc(t('perPerson', { amount: formatMoney(per, sheet.currency) }))}</p>`
-        : splitRowsHtml(trip, sheet)
-    }`;
-}
-
 function potLeftForSheet(trip, sheet) {
   const summary = computeTrip(trip, trip.rates.perRub, trip.baseCurrency);
   let remainingBase = summary.pot.remaining;
@@ -1012,7 +977,6 @@ function expenseSheet(trip, sheet, ccyMenu) {
             })
           : ''
     }
-    ${splitHowHtml(trip, sheet, per)}
     <p class="field-label" data-testid="pay-from-label">${esc(ru.payFrom)}</p>
     <div class="toggle-pair" data-testid="pay-from">
       <button class="tog${sheet.account !== 'personal' ? ' is-on' : ''}" type="button" data-action="sheet-account" data-id="shared">${esc(ru.shared)}</button>
