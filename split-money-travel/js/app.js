@@ -174,8 +174,13 @@ function onOverlayTouchStart(event) {
 function onOverlayTouchMove(event) {
   if (!overlayOpen()) return;
   const y = event.touches?.[0]?.clientY ?? sheetTouchY;
+  const dy = y - sheetTouchY;
+  if (Math.abs(dy) < 12) {
+    pinBackgroundScroll();
+    return;
+  }
   const scroller = sheetScrollerFromEvent(event.target);
-  const goingDown = y < sheetTouchY;
+  const goingDown = dy < 0;
   if (
     shouldBlockOverscroll({
       hasScroller: Boolean(scroller),
@@ -1548,7 +1553,8 @@ async function onImportFile(event) {
   }
 }
 
-function onGuardPointerDown(event) {
+function onGuardMouseDown(event) {
+  if (event.sourceCapabilities?.firesTouchEvents) return;
   const node = event.target;
   if (!(node instanceof Element)) return;
   if (node.closest('input, textarea, select, option')) return;
@@ -1564,8 +1570,7 @@ function onViewportChange() {
 
 root?.addEventListener('click', onClick);
 root?.addEventListener('pointerdown', onCcyPointerDown);
-root?.addEventListener('mousedown', onGuardPointerDown);
-root?.addEventListener('touchstart', onGuardPointerDown, { passive: false });
+root?.addEventListener('mousedown', onGuardMouseDown);
 window.addEventListener('pointerup', onCcyPointerUp);
 window.addEventListener('pointercancel', onCcyPointerCancel);
 root?.addEventListener('contextmenu', (event) => {
