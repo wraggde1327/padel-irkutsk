@@ -43,6 +43,8 @@ function demoStore() {
         endDate: '2026-12-18',
         baseCurrency: 'RUB',
         localCurrency: 'THB',
+        fxSpreadPercent: 0,
+        cycleExtraCodes: [],
         meId: 'm1',
         members,
         links: [{ id: 'l1', kind: 'couple', memberIds: ['m1', 'm2'] }],
@@ -162,7 +164,8 @@ function demoStore() {
       ratesOpen: false,
       createDraft: null,
       ratesStatus: '',
-      displayCurrency: 'THB',
+      displayCurrency: 'RUB',
+      membersOpen: false,
     },
   };
 }
@@ -337,11 +340,24 @@ async function main() {
     await page.click('[data-action="close-sheet"]');
 
     await page.click('[data-tab="accounts"]');
+    await page.waitForSelector('.balance-row');
+    assert.match(await page.locator('h1').innerText(), /Счета/);
+    assert.ok(await page.locator('.spent-line').count());
+    assert.equal(await page.locator('[data-testid="members-card"]').count(), 0);
+    await shot(page, 'mobile-390-accounts-balances.png');
+    await page.click('[data-action="toggle-members"]');
     await page.waitForSelector('.member-row');
-    assert.match(await page.locator('h1').innerText(), /Участники/);
     assert.ok(await page.locator('.pair-note, .badge').count());
     await shot(page, 'mobile-390-accounts.png');
 
+    await page.click('[data-tab="home"]');
+    await page.waitForSelector('[data-testid="money-pair"]');
+    const before = await page.locator('[data-testid="pot-card"] [data-testid="money-pair"] .money-main').innerText();
+    await page.click('[data-testid="pot-card"] [data-testid="money-pair"]');
+    await page.waitForFunction((prev) => {
+      const el = document.querySelector('[data-testid="pot-card"] [data-testid="money-pair"] .money-main');
+      return el && el.textContent && el.textContent !== prev;
+    }, before);
     await page.click('[data-tab="results"]');
     await page.waitForSelector('[data-action="open-settle"]');
     await page.click('[data-action="open-settle"]');

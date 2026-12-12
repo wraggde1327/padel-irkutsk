@@ -321,22 +321,45 @@ test('смешанный сценарий: общак + личное + долг,
 });
 
 test('конвертация отображения итогов THB ↔ RUB', () => {
-  const t = trip([
-    exp({
-      amount: 7200000,
-      account: ACCOUNT.PERSONAL,
-      payerId: 'n',
-      splits: [
-        { memberId: 'n', amountMinor: 1800000 },
-        { memberId: 'o', amountMinor: 1800000 },
-        { memberId: 's', amountMinor: 1800000 },
-        { memberId: 'm', amountMinor: 1800000 },
-      ],
-    }),
-  ]);
+  const t = trip(
+    [
+      exp({
+        amount: 7200000,
+        account: ACCOUNT.PERSONAL,
+        payerId: 'n',
+        splits: [
+          { memberId: 'n', amountMinor: 1800000 },
+          { memberId: 'o', amountMinor: 1800000 },
+          { memberId: 's', amountMinor: 1800000 },
+          { memberId: 'm', amountMinor: 1800000 },
+        ],
+      }),
+    ],
+    { fxSpreadPercent: 0 },
+  );
   const thb = computeTrip(t, rates, 'THB');
   const rub = computeTrip(t, rates, 'RUB');
   assert.equal(thb.expenses.total, 7_200_000);
   assert.equal(rub.expenses.total, convertMinor(7_200_000, 'THB', 'RUB', rates));
   assert.equal(rub.expenses.total, 18_720_000);
+});
+
+test('запас на обмен увеличивает рублёвый долг кредитору', () => {
+  const ops = [
+    exp({
+      amount: 10000,
+      currency: 'THB',
+      account: ACCOUNT.PERSONAL,
+      payerId: 'n',
+      splits: [
+        { memberId: 'n', amountMinor: 5000 },
+        { memberId: 'o', amountMinor: 5000 },
+      ],
+    }),
+  ];
+  const flat = computeTrip(trip(ops, { fxSpreadPercent: 0 }), rates, 'RUB');
+  const buffered = computeTrip(trip(ops, { fxSpreadPercent: 3 }), rates, 'RUB');
+  assert.ok(buffered.balances.n > flat.balances.n);
+  assert.ok(buffered.balances.o < flat.balances.o);
+  assert.equal(flat.consumedAll.n + flat.consumedAll.o, convertMinor(10000, 'THB', 'RUB', rates));
 });

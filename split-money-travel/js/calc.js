@@ -1,4 +1,4 @@
-import { convertMinor, scaleSplits, splitEvenly, splitsSum } from './money.js';
+import { convertMinor, scaleSplits, splitEvenly, splitsSum, viewRatesForTrip } from './money.js';
 
 export const OP = {
   EXPENSE: 'expense',
@@ -272,18 +272,19 @@ export function minTransfers(balances) {
 
 export function computeTrip(trip, rubPerUnit, displayCurrency) {
   const base = trip.baseCurrency || 'RUB';
-  const display = displayCurrency || trip.localCurrency || base;
-  const rates = rubPerUnit || trip.rates?.perRub || {};
-  const pot = computePot(trip, rates, base);
-  const expenses = computeExpenses(trip, rates, display);
-  const { balances, paidPersonal, consumedAll } = computeBalances(trip, rates, base);
+  const display = displayCurrency || trip.baseCurrency || trip.localCurrency || base;
+  const cb = rubPerUnit || trip.rates?.perRub || {};
+  const view = viewRatesForTrip(trip, cb);
+  const pot = computePot(trip, cb, base);
+  const expenses = computeExpenses(trip, view, display);
+  const { balances, paidPersonal, consumedAll } = computeBalances(trip, view, base);
   const transfers = minTransfers(balances).map((row) => ({
     ...row,
-    amountDisplay: convertMinor(row.amountMinor, base, display, rates),
+    amountDisplay: convertMinor(row.amountMinor, base, display, view),
   }));
   const balancesDisplay = {};
   for (const [id, value] of Object.entries(balances)) {
-    balancesDisplay[id] = convertMinor(value, base, display, rates);
+    balancesDisplay[id] = convertMinor(value, base, display, view);
   }
   return {
     base,
@@ -296,9 +297,9 @@ export function computeTrip(trip, rubPerUnit, displayCurrency) {
     consumedAll,
     transfers,
     potDisplay: {
-      deposited: convertMinor(pot.deposited, base, display, rates),
-      spent: convertMinor(pot.spent, base, display, rates),
-      remaining: convertMinor(pot.remaining, base, display, rates),
+      deposited: convertMinor(pot.deposited, base, display, view),
+      spent: convertMinor(pot.spent, base, display, view),
+      remaining: convertMinor(pot.remaining, base, display, view),
     },
   };
 }

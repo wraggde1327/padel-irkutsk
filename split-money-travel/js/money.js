@@ -23,6 +23,83 @@ export const CURRENCIES = [
 
 export const QUICK_CURRENCIES = ['THB', 'RUB', 'USD', 'EUR'];
 export const POPULAR_CURRENCIES = ['RUB', 'THB', 'USD', 'EUR', 'TRY', 'AED', 'CNY', 'VND', 'GBP', 'JPY', 'KZT', 'GEL'];
+export const DEFAULT_FX_SPREAD_PERCENT = 3;
+export const FX_SPREAD_PRESETS = [0, 2, 3, 5];
+
+function uniqueCodes(codes) {
+  const out = [];
+  for (const code of codes || []) {
+    if (code && !out.includes(code)) out.push(code);
+  }
+  return out;
+}
+
+/** Иконки ввода: наша → поездка → $ → €, без повторов. */
+export function quickCurrencyOrder(homeCode, tripCode) {
+  return uniqueCodes([homeCode, tripCode, 'USD', 'EUR']);
+}
+
+/** Цикл по клику: наша + поездка + доллар. Остальные — из настроек. */
+export function lockedCycleCodes(homeCode, tripCode) {
+  return uniqueCodes([homeCode, tripCode, 'USD']);
+}
+
+export function normalizeCycleExtras(raw) {
+  const allowed = new Set(CURRENCIES.map((item) => item.code));
+  if (!Array.isArray(raw)) return [];
+  return uniqueCodes(raw.filter((code) => typeof code === 'string' && allowed.has(code)));
+}
+
+export function displayCycle(homeCode, tripCode, extraCodes = []) {
+  const locked = lockedCycleCodes(homeCode, tripCode);
+  const extras = normalizeCycleExtras(extraCodes).filter((code) => !locked.includes(code));
+  return [...locked, ...extras];
+}
+
+export function extraCycleOptions(homeCode, tripCode) {
+  const locked = new Set(lockedCycleCodes(homeCode, tripCode));
+  return CURRENCIES.map((item) => item.code).filter((code) => !locked.has(code));
+}
+
+export function nextDisplayCurrency(current, cycle) {
+  const list = Array.isArray(cycle) && cycle.length ? cycle : ['RUB'];
+  const i = list.indexOf(current);
+  return list[(i < 0 ? 0 : i + 1) % list.length];
+}
+
+/**
+ * Крупно — выбранная валюта цикла.
+ * Серым снизу: валюта поездки; если уже она (или другая) — наша валюта вниз.
+ */
+export function secondaryDisplayCurrency(primary, homeCode, tripCode) {
+  if (!primary) return tripCode && tripCode !== homeCode ? tripCode : homeCode || null;
+  if (primary === homeCode) return tripCode && tripCode !== primary ? tripCode : null;
+  if (homeCode && homeCode !== primary) return homeCode;
+  return tripCode && tripCode !== primary ? tripCode : null;
+}
+
+export function tripSpreadPercent(trip) {
+  const n = Number(trip?.fxSpreadPercent);
+  if (!Number.isFinite(n)) return DEFAULT_FX_SPREAD_PERCENT;
+  return Math.min(20, Math.max(0, n));
+}
+
+/** Рабочий курс: ЦБ × (1 + запас). Кому должны — не уходят в минус на комиссии. */
+export function ratesWithSpread(perRub, spreadPercent) {
+  const k = 1 + Math.max(0, Number(spreadPercent) || 0) / 100;
+  const out = { ...(perRub || {}), RUB: 1 };
+  for (const [code, value] of Object.entries(out)) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) continue;
+    out[code] = code === 'RUB' ? 1 : n * k;
+  }
+  return out;
+}
+
+export function viewRatesForTrip(trip, perRub) {
+  const rates = perRub || trip?.rates?.perRub || FALLBACK_RUB_PER_UNIT;
+  return ratesWithSpread(rates, tripSpreadPercent(trip));
+}
 
 /** Запасные курсы: сколько рублей за 1 единицу валюты. */
 export const FALLBACK_RUB_PER_UNIT = {

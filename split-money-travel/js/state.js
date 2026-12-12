@@ -1,5 +1,5 @@
 import { defaultRates } from './currency.js';
-import { FALLBACK_RUB_PER_UNIT } from './money.js';
+import { DEFAULT_FX_SPREAD_PERCENT, FALLBACK_RUB_PER_UNIT, normalizeCycleExtras } from './money.js';
 import { OP } from './calc.js';
 
 export const STORAGE_KEY = 'split-money-travel-v1';
@@ -22,6 +22,8 @@ export function emptyUi() {
     sheet: null,
     historyOpenId: null,
     expensesOpen: true,
+    membersOpen: false,
+    displayCurrency: null,
     confirmDeleteId: null,
     importAsk: null,
     backupOpen: false,
@@ -39,6 +41,8 @@ export function emptyTrip() {
     endDate: '',
     baseCurrency: 'RUB',
     localCurrency: 'THB',
+    fxSpreadPercent: DEFAULT_FX_SPREAD_PERCENT,
+    cycleExtraCodes: [],
     members: [],
     meId: null,
     links: [],
@@ -151,6 +155,12 @@ export function normalizeTrip(raw, fallbackId = 'trip1') {
     endDate: typeof raw?.endDate === 'string' ? raw.endDate : '',
     baseCurrency: typeof raw?.baseCurrency === 'string' ? raw.baseCurrency : 'RUB',
     localCurrency: typeof raw?.localCurrency === 'string' ? raw.localCurrency : 'THB',
+    fxSpreadPercent: (() => {
+      const n = Number(raw?.fxSpreadPercent);
+      if (!Number.isFinite(n)) return DEFAULT_FX_SPREAD_PERCENT;
+      return Math.min(20, Math.max(0, n));
+    })(),
+    cycleExtraCodes: normalizeCycleExtras(raw?.cycleExtraCodes),
     members,
     meId: typeof raw?.meId === 'string' && members.some((m) => m.id === raw.meId) ? raw.meId : members[0]?.id || null,
     links,
@@ -255,6 +265,10 @@ export function newTrip(store, fields = {}, now = new Date()) {
     endDate: fields.endDate || '',
     baseCurrency: fields.baseCurrency || 'RUB',
     localCurrency: fields.localCurrency || 'THB',
+    fxSpreadPercent: Number.isFinite(Number(fields.fxSpreadPercent))
+      ? Number(fields.fxSpreadPercent)
+      : DEFAULT_FX_SPREAD_PERCENT,
+    cycleExtraCodes: normalizeCycleExtras(fields.cycleExtraCodes),
     members: Array.isArray(fields.members) ? fields.members : [],
     meId: typeof fields.meId === 'string' ? fields.meId : null,
     rates: fields.rates || defaultRates(now),

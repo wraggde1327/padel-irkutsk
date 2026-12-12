@@ -18,7 +18,18 @@ import {
 } from './state.js';
 import { buildExportPayload, downloadJson, exportFileName, parseImportJson } from './backup.js';
 import { ACCOUNT, computeTrip, expensePayerIds, OP } from './calc.js';
-import { convertMinor, equalizeSelected, formatMoney, parseAmountInput, splitEvenly, splitsForMembers, splitsSum } from './money.js';
+import {
+  convertMinor,
+  displayCycle,
+  equalizeSelected,
+  formatMoney,
+  nextDisplayCurrency,
+  parseAmountInput,
+  splitEvenly,
+  splitsForMembers,
+  splitsSum,
+  tripSpreadPercent,
+} from './money.js';
 import { loadRates } from './currency.js';
 import { ru, t } from './i18n.js';
 
@@ -70,6 +81,14 @@ function persist() {
 
 function trip() {
   return activeTrip(store);
+}
+
+function displayOf(t0 = trip()) {
+  if (!t0) return 'RUB';
+  const cycle = displayCycle(t0.baseCurrency, t0.localCurrency, t0.cycleExtraCodes);
+  const cur = store.ui.displayCurrency;
+  if (cur && cycle.includes(cur)) return cur;
+  return t0.baseCurrency || cycle[0];
 }
 
 function toast(message) {
@@ -201,7 +220,9 @@ function updateLiveHints() {
     if (parsed > 0 && sheet.currency !== t0.baseCurrency) {
       const conv = convertMinor(parsed, sheet.currency, t0.baseCurrency, t0.rates.perRub);
       const rate = t0.rates.perRub[sheet.currency];
-      hint.textContent = `≈ ${(conv / 100).toLocaleString('ru-RU')} ${t0.baseCurrency} · курс 1 ${sheet.currency} = ${rate} ${t0.baseCurrency === 'RUB' ? '₽' : t0.baseCurrency}`;
+      const spread = tripSpreadPercent(t0);
+      const extra = spread ? ` · +${spread}% ${ru.spreadTitle.toLowerCase()}` : '';
+      hint.textContent = `≈ ${(conv / 100).toLocaleString('ru-RU')} ${t0.baseCurrency} · ${ru.spreadCbr} 1 ${sheet.currency} = ${rate} ${t0.baseCurrency === 'RUB' ? '₽' : t0.baseCurrency}${extra}`;
     } else hint.textContent = '';
   }
   const settleHint = document.getElementById('settle-hint');
@@ -489,7 +510,7 @@ function saveLoan() {
 function openSettle(fromId, toId) {
   const t0 = trip();
   if (!t0) return;
-  const display = store.ui.displayCurrency || t0.localCurrency;
+  const display = displayOf(t0);
   const summary = computeTrip(t0, t0.rates.perRub, display);
   const row = summary.transfers.find((item) => item.fromId === fromId && item.toId === toId);
   if (!row) return;
@@ -612,7 +633,7 @@ function onClick(event) {
     store.ui.screen = 'trip';
     store.ui.activeId = btn.dataset.id;
     store.ui.tab = 'home';
-    store.ui.displayCurrency = trip()?.localCurrency;
+    store.ui.displayCurrency = trip()?.baseCurrency;
     closeOverlays();
     paint();
     refreshRates(false);
@@ -657,7 +678,42 @@ function onClick(event) {
     return;
   }
   if (action === 'open-settings') {
-    store.ui.sheet = { type: 'settings' };
+    const t0 = trip();
+    store.ui.sheet = {
+      type: 'settings',
+      cycleExtraCodes: [...(t0?.cycleExtraCodes || [])],
+      fxSpreadPercent: tripSpreadPercent(t0),
+    };
+    paint();
+    return;
+  }
+  if (action === 'toggle-members') {
+    store.ui.membersOpen = store.ui.membersOpen !== true;
+    paint();
+    return;
+  }
+  if (action === 'cycle-display') {
+    const t0 = trip();
+    if (!t0) return;
+    const cycle = displayCycle(t0.baseCurrency, t0.localCurrency, t0.cycleExtraCodes);
+    store.ui.displayCurrency = nextDisplayCurrency(displayOf(t0), cycle);
+    paint();
+    return;
+  }
+  if (action === 'set-spread') {
+    if (store.ui.sheet?.type === 'settings') {
+      store.ui.sheet.fxSpreadPercent = Number(btn.dataset.id) || 0;
+      paint();
+    }
+    return;
+  }
+  if (action === 'cycle-extra') {
+    if (store.ui.sheet?.type !== 'settings') return;
+    const code = btn.dataset.code;
+    const set = new Set(store.ui.sheet.cycleExtraCodes || []);
+    if (set.has(code)) set.delete(code);
+    else set.add(code);
+    store.ui.sheet.cycleExtraCodes = [...set];
     paint();
     return;
   }
@@ -939,6 +995,13 @@ function onClick(event) {
     t0.endDate = document.getElementById('set-end')?.value || '';
     t0.baseCurrency = document.getElementById('set-base')?.value || t0.baseCurrency;
     t0.localCurrency = document.getElementById('set-local')?.value || t0.localCurrency;
+    const sheet = store.ui.sheet || {};
+    t0.fxSpreadPercent = Number.isFinite(Number(sheet.fxSpreadPercent))
+      ? Number(sheet.fxSpreadPercent)
+      : tripSpreadPercent(t0);
+    t0.cycleExtraCodes = Array.isArray(sheet.cycleExtraCodes) ? sheet.cycleExtraCodes : t0.cycleExtraCodes;
+    const cycle = displayCycle(t0.baseCurrency, t0.localCurrency, t0.cycleExtraCodes);
+    if (!cycle.includes(store.ui.displayCurrency)) store.ui.displayCurrency = t0.baseCurrency;
     touchTrip(t0);
     closeOverlays();
     toast(ru.toastSaved);
@@ -1118,7 +1181,7 @@ function onSubmit(event) {
   store.ui.activeId = created.id;
   store.ui.tab = 'home';
   store.ui.createDraft = null;
-  store.ui.displayCurrency = created.localCurrency;
+  store.ui.displayCurrency = created.baseCurrency;
   paint();
   refreshRates(false);
 }
