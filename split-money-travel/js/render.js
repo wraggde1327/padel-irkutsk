@@ -1,4 +1,4 @@
-import { computeTrip } from './calc.js';
+import { computeTrip, expensePayerIds } from './calc.js';
 import { CATEGORIES, categoryById, ru, t } from './i18n.js';
 import {
   convertMinor,
@@ -64,6 +64,9 @@ function icon(name) {
   }
   if (name === 'check') {
     return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5 10 17l9-10"/></svg>`;
+  }
+  if (name === 'check-sm') {
+    return `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17l9-10"/></svg>`;
   }
   if (name === 'down') {
     return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
@@ -192,7 +195,8 @@ function opSubtitle(trip, op) {
   if (op.type === 'expense') {
     const cat = categoryById(op.category);
     const acc = op.account === 'personal' ? ru.personalAccount : ru.sharedAccount;
-    const payer = op.account === 'personal' ? ` · ${memberName(trip, op.payerId)}` : '';
+    const payers = expensePayerIds(op).map((id) => memberName(trip, id));
+    const payer = op.account === 'personal' && payers.length ? ` · ${payers.join(', ')}` : '';
     return `${cat.label} · ${acc}${payer}`;
   }
   if (op.type === 'topup') return ru.opTopup;
@@ -568,15 +572,33 @@ function createScreen(store) {
   `;
 }
 
+function tick(on) {
+  return on
+    ? `<span class="tick tick-on" aria-hidden="true">${icon('check-sm')}</span>`
+    : `<span class="tick tick-off" aria-hidden="true"></span>`;
+}
+
 function amountField(sheet, id = 'sheet-amount') {
   return `
-    <label class="field">
+    <div class="field amount-field">
       <span>${esc(ru.amount)}</span>
-      <div class="amount-box">
-        <input class="amount-input" id="${id}" inputmode="decimal" autocomplete="off" value="${esc(sheet.amountText || '')}" />
+      <div class="amount-box" data-action="focus-amount">
+        <input class="amount-input" id="${id}" inputmode="decimal" autocomplete="off" value="${esc(sheet.amountText || '')}" placeholder="0" />
         ${currencyChips(sheet.currency, QUICK_CURRENCIES, 'sheet-currency')}
       </div>
-    </label>`;
+    </div>`;
+}
+
+function expenseLogicHint(trip, sheet) {
+  const selected = sheet.selectedIds || [];
+  const payers = sheet.payerIds || [];
+  const all = trip.members.length;
+  if (!selected.length) return ru.pickPeople;
+  if (sheet.account === 'personal' && !payers.length) return ru.pickPayers;
+  if (sheet.account === 'personal' && payers.length < selected.length) return ru.hintPaidBySome;
+  if (sheet.account !== 'personal' && selected.length < all) return ru.hintNotAllWent;
+  if (sheet.account !== 'personal' && selected.length === all && !sheet.splitTouched) return ru.hintPotAllEqual;
+  return '';
 }
 
 function expenseSheet(trip, sheet) {
@@ -584,12 +606,18 @@ function expenseSheet(trip, sheet) {
   const step = Number(sheet.step) || 1;
   const title = editing ? ru.editExpense : ru.newExpense;
   const selected = new Set(sheet.selectedIds || []);
+  const payers = new Set(sheet.payerIds || []);
   const allOn = trip.members.length > 0 && trip.members.every((m) => selected.has(m.id));
   const total = Math.round(Number(sheet.amountMinor) || 0);
   const splits = sheet.splits || [];
   const diff = splitDiff(total, splits);
-  const ok = splitsBalanced(total, splits) && (sheet.selectedIds || []).length > 0;
+  const custom = Boolean(sheet.splitTouched);
+  const ok =
+    splitsBalanced(total, splits) &&
+    (sheet.selectedIds || []).length > 0 &&
+    (sheet.account !== 'personal' || payers.size > 0);
   const per = splits.length ? Math.round(total / splits.length) : 0;
+  const logicHint = expenseLogicHint(trip, sheet);
   const cat = categoryById(sheet.category);
   if (step === 1) {
     return `
@@ -635,43 +663,53 @@ function expenseSheet(trip, sheet) {
       <button class="tog${sheet.account !== 'personal' ? ' is-on' : ''}" type="button" data-action="sheet-account" data-id="shared">${esc(ru.shared)}</button>
       <button class="tog${sheet.account === 'personal' ? ' is-on' : ''}" type="button" data-action="sheet-account" data-id="personal">${esc(ru.personal)}</button>
     </div>
+    <p class="hint tight">${esc(sheet.account === 'personal' ? ru.whoPaidHint : ru.payFromHintShared)}</p>
     ${
       sheet.account === 'personal'
-        ? `<p class="field-label">${esc(ru.whoPaid)}</p>
-      <div class="stack-tight">
+        ? `<div class="select-list" data-testid="who-paid">
         ${trip.members
           .map((m) => {
-            const on = sheet.payerId === m.id ? ' is-on' : '';
-            return `<button class="person-row${on}" type="button" data-action="sheet-payer" data-id="${esc(m.id)}">
+            const on = payers.has(m.id);
+            return `<button class="person-row${on ? ' is-on' : ''}" type="button" data-action="sheet-toggle-payer" data-id="${esc(m.id)}">
               <span class="avatar">${esc(initials(m.name))}</span>
               <span class="grow">${esc(m.name)}</span>
-              ${sheet.payerId === m.id ? icon('check') : ''}
+              ${tick(on)}
             </button>`;
           })
           .join('')}
       </div>`
         : ''
     }
-    <p class="field-label">${esc(ru.forWhom)}</p>
+    <div class="section-head tight">
+      <p class="field-label flush">${esc(ru.whoParticipated)}</p>
+      <div class="mini-tog">
+        <button class="mini-tog-btn${!custom ? ' is-on' : ''}" type="button" data-action="sheet-equalize">${esc(ru.splitEqual)}</button>
+        <button class="mini-tog-btn${custom ? ' is-on' : ''}" type="button" data-action="sheet-split-mode" data-id="custom">${esc(ru.splitCustom)}</button>
+      </div>
+    </div>
+    <p class="hint tight">${esc(ru.whoParticipatedHint)}</p>
+    <div class="select-list" data-testid="who-participated">
     <button class="person-row${allOn ? ' is-on' : ''}" type="button" data-action="sheet-for-all">
       <span class="avatar">${icon('people')}</span>
       <span class="grow"><strong>${esc(ru.forAll)}</strong><span class="muted small">${esc(ruPeople(trip.members.length))}</span></span>
-      ${allOn ? icon('check') : ''}
+      ${tick(allOn)}
     </button>
     ${trip.members
       .map((m) => {
         const on = selected.has(m.id);
         const split = splits.find((s) => s.memberId === m.id);
         const partner = pairPartnerName(trip, m.id);
+        const shareText = split ? formatMoney(split.amountMinor, sheet.currency) : '';
         return `
-          <div class="person-split">
+          <div class="person-split${custom && on ? ' is-custom' : ''}">
             <button class="person-row${on ? ' is-on' : ''}" type="button" data-action="sheet-toggle-member" data-id="${esc(m.id)}">
               <span class="avatar">${esc(initials(m.name))}</span>
               <span class="grow"><strong>${esc(m.name)}</strong>${partner ? `<span class="muted small">${esc(ru.inPair)} с ${esc(partner)}</span>` : ''}</span>
-              ${on ? icon('check') : ''}
+              ${!custom && on ? `<span class="split-quiet">${esc(shareText)}</span>` : ''}
+              ${tick(on)}
             </button>
             ${
-              on
+              custom && on
                 ? `<input class="split-input" inputmode="decimal" data-action="sheet-split" data-id="${esc(m.id)}" value="${esc(split ? String((split.amountMinor / 100).toLocaleString('ru-RU')).replace(/\u00a0/g, ' ') : '0')}" />`
                 : ''
             }
@@ -679,7 +717,9 @@ function expenseSheet(trip, sheet) {
       })
       .join('')}
     </div>
+    </div>
     <div class="sheet-footer">
+    ${logicHint ? `<p class="hint tight" data-testid="logic-hint">${esc(logicHint)}</p>` : ''}
     <div class="total-box">
       <div>
         <span>${esc(ru.total)}</span>
@@ -692,7 +732,6 @@ function expenseSheet(trip, sheet) {
             ? esc(t('leftover', { amount: formatMoney(diff, sheet.currency) }))
             : esc(t('overflow', { amount: formatMoney(-diff, sheet.currency) }))
       }</p>
-      <button class="linkish" type="button" data-action="sheet-equalize">${esc(ru.equalize)}</button>
     </div>
     ${sheet.error ? `<p class="error">${esc(sheet.error)}</p>` : ''}
     <div class="sheet-actions">

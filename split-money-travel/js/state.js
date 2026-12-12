@@ -93,7 +93,12 @@ export function normalizeOp(raw, fallbackId) {
     description: typeof raw?.description === 'string' ? raw.description : '',
     category: typeof raw?.category === 'string' ? raw.category : 'other',
     account: raw?.account === 'personal' ? 'personal' : 'shared',
-    payerId: typeof raw?.payerId === 'string' ? raw.payerId : null,
+    payerId: typeof raw?.payerId === 'string' ? raw.payerId : Array.isArray(raw?.payerIds) ? raw.payerIds[0] || null : null,
+    payerIds: Array.isArray(raw?.payerIds)
+      ? raw.payerIds.filter((id) => typeof id === 'string' && id)
+      : typeof raw?.payerId === 'string' && raw.payerId
+        ? [raw.payerId]
+        : [],
     splits,
     contributorIds: Array.isArray(raw?.contributorIds) ? raw.contributorIds.filter((id) => typeof id === 'string') : [],
     fromId: typeof raw?.fromId === 'string' ? raw.fromId : null,
@@ -339,7 +344,7 @@ export function applyImport(store, imported, mode, now = new Date()) {
 
 export function memberUsed(trip, memberId) {
   if ((trip.operations || []).some((op) => {
-    if (op.payerId === memberId || op.fromId === memberId || op.toId === memberId) return true;
+    if (op.payerId === memberId || (op.payerIds || []).includes(memberId) || op.fromId === memberId || op.toId === memberId) return true;
     if ((op.contributorIds || []).includes(memberId)) return true;
     if ((op.splits || []).some((row) => row.memberId === memberId)) return true;
     return false;

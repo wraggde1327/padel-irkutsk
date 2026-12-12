@@ -276,12 +276,24 @@ async function main() {
 
     await page.click('[data-action="open-expense"]');
     await page.waitForSelector('#sheet-amount');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'sheet-amount');
+    await shot(page, 'mobile-390-expense-amount.png');
     await page.fill('#sheet-amount', '4800');
     await page.click('[data-action="sheet-category"][data-id="food"]');
     await page.fill('#sheet-desc', 'Ужин на пляже');
     await page.click('[data-action="expense-next"]');
     await page.waitForSelector('[data-action="expense-save"]');
     assert.equal(await page.locator('[data-action="expense-save"]').isDisabled(), false);
+    await page.waitForSelector('[data-testid="who-participated"]');
+    await page.click('[data-action="sheet-toggle-member"][data-id="m4"]');
+    await page.waitForFunction(() => {
+      const row = document.querySelector('[data-action="sheet-toggle-member"][data-id="m4"]');
+      return row && !row.classList.contains('is-on');
+    });
+    await shot(page, 'mobile-390-expense-not-all.png');
+    await page.click('[data-action="sheet-for-all"]');
+    await page.click('[data-action="sheet-split-mode"][data-id="custom"]');
+    await page.waitForSelector('[data-action="sheet-split"][data-id="m1"]');
     await page.fill('[data-action="sheet-split"][data-id="m1"]', '2000');
     await page.waitForFunction(() => {
       const btn = document.querySelector('[data-action="expense-save"]');
@@ -311,6 +323,13 @@ async function main() {
     await page.click('[data-action="open-expense"]');
     await page.fill('#sheet-amount', '10000');
     await page.click('[data-action="expense-next"]');
+    await page.click('[data-action="sheet-account"][data-id="personal"]');
+    await page.waitForSelector('[data-testid="who-paid"]');
+    await page.click('[data-action="sheet-toggle-payer"][data-id="m1"]');
+    await shot(page, 'mobile-390-expense-who-paid.png');
+    await page.click('[data-action="sheet-account"][data-id="shared"]');
+    await page.click('[data-action="sheet-split-mode"][data-id="custom"]');
+    await page.waitForSelector('[data-action="sheet-split"][data-id="m1"]');
     await page.fill('[data-action="sheet-split"][data-id="m1"]', '2000');
     await page.waitForSelector('.total-box .is-warn');
     await shot(page, 'mobile-390-expense-manual-split.png');

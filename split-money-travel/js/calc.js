@@ -39,6 +39,20 @@ export function splitAmountIn(split, op, toCurrency, rubPerUnit) {
   return convertMinor(split.amountMinor, op.currency, toCurrency, rubPerUnit);
 }
 
+/** Кто заплатил из кармана. Несколько человек делят оплату поровну. */
+export function expensePayerIds(op) {
+  const ids = [];
+  const push = (id) => {
+    if (id && !ids.includes(id)) ids.push(id);
+  };
+  if (Array.isArray(op?.payerIds) && op.payerIds.length) {
+    op.payerIds.forEach(push);
+  } else {
+    push(op?.payerId);
+  }
+  return ids;
+}
+
 export function computePot(trip, rubPerUnit, baseCurrency) {
   const base = baseCurrency || trip.baseCurrency || 'RUB';
   const members = memberIdsOf(trip);
@@ -114,8 +128,12 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
       for (const row of splitBase) add(consumedAll, row.memberId, row.amountMinor);
 
       if (op.account === ACCOUNT.PERSONAL) {
-        add(paidPersonal, op.payerId, total);
-        add(balances, op.payerId, total);
+        const payers = expensePayerIds(op);
+        const paidShares = splitEvenly(total, payers.length ? payers : []);
+        for (const row of paidShares) {
+          add(paidPersonal, row.memberId, row.amountMinor);
+          add(balances, row.memberId, row.amountMinor);
+        }
         for (const row of splitBase) add(balances, row.memberId, -row.amountMinor);
       } else {
         potSpent += total;

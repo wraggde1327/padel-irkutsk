@@ -17,7 +17,7 @@ import {
   updateOperation,
 } from './state.js';
 import { buildExportPayload, downloadJson, exportFileName, parseImportJson } from './backup.js';
-import { ACCOUNT, computeTrip, OP } from './calc.js';
+import { ACCOUNT, computeTrip, expensePayerIds, OP } from './calc.js';
 import { convertMinor, equalizeSelected, formatMoney, parseAmountInput, splitsForMembers } from './money.js';
 import { loadRates } from './currency.js';
 import { ru, t } from './i18n.js';
@@ -156,6 +156,7 @@ function paint() {
   renderApp(root, store);
   watchChromeInsets();
   persist();
+  const contextChanged = paintKey !== lastPaintKey;
   lastPaintKey = paintKey;
   const overlay = Boolean(store.ui.sheet || store.ui.backupOpen || store.ui.ratesOpen);
   document.documentElement.classList.toggle('is-sheet-open', overlay);
@@ -176,6 +177,14 @@ function paint() {
         }
       }
     }
+  } else if (contextChanged) {
+    const amount = document.getElementById('sheet-amount');
+    const sheet = store.ui.sheet;
+    const focusAmount =
+      amount &&
+      sheet &&
+      (sheet.type !== 'expense' || Number(sheet.step) === 1);
+    if (focusAmount) amount.focus({ preventScroll: true });
   }
   updateLiveHints();
 }
@@ -219,7 +228,8 @@ function openExpense(op) {
       category: op.category || 'food',
       description: op.description || '',
       account: op.account || ACCOUNT.SHARED,
-      payerId: op.payerId,
+      payerId: expensePayerIds(op)[0] || null,
+      payerIds: expensePayerIds(op),
       selectedIds: (op.splits || []).map((s) => s.memberId),
       splits: (op.splits || []).map((s) => ({ ...s })),
       splitTouched: true,
@@ -237,7 +247,8 @@ function openExpense(op) {
       category: 'food',
       description: '',
       account: ACCOUNT.SHARED,
-      payerId: t0.members[0]?.id || null,
+      payerId: null,
+      payerIds: [],
       selectedIds: [...members],
       splits: eq.splits,
       splitTouched: false,
@@ -274,7 +285,8 @@ function saveExpense() {
     paint();
     return;
   }
-  if (sheet.account === ACCOUNT.PERSONAL && !sheet.payerId) {
+  const payerIds = sheet.account === ACCOUNT.PERSONAL ? [...new Set(sheet.payerIds || [])].filter(Boolean) : [];
+  if (sheet.account === ACCOUNT.PERSONAL && !payerIds.length) {
     sheet.error = ru.pickPayer;
     paint();
     return;
@@ -292,7 +304,8 @@ function saveExpense() {
     description: sheet.description || '',
     category: sheet.category,
     account: sheet.account,
-    payerId: sheet.account === ACCOUNT.PERSONAL ? sheet.payerId : null,
+    payerId: payerIds[0] || null,
+    payerIds,
     splits: sheet.splits,
   };
   if (sheet.editingId) updateOperation(t0, sheet.editingId, payload);
@@ -544,6 +557,11 @@ function onClick(event) {
     if (op) openOp(op);
     return;
   }
+  if (action === 'focus-amount') {
+    const amount = document.getElementById('sheet-amount');
+    if (amount && event.target !== amount) amount.focus();
+    return;
+  }
   if (action === 'open-expense') {
     openExpense();
     return;
@@ -636,10 +654,24 @@ function onClick(event) {
   }
   if (action === 'sheet-account') {
     store.ui.sheet.account = btn.dataset.id;
+    if (btn.dataset.id !== 'personal') {
+      store.ui.sheet.payerIds = [];
+      store.ui.sheet.payerId = null;
+    }
+    paint();
+    return;
+  }
+  if (action === 'sheet-toggle-payer') {
+    const set = new Set(store.ui.sheet.payerIds || []);
+    if (set.has(btn.dataset.id)) set.delete(btn.dataset.id);
+    else set.add(btn.dataset.id);
+    store.ui.sheet.payerIds = [...set];
+    store.ui.sheet.payerId = store.ui.sheet.payerIds[0] || null;
     paint();
     return;
   }
   if (action === 'sheet-payer') {
+    store.ui.sheet.payerIds = [btn.dataset.id];
     store.ui.sheet.payerId = btn.dataset.id;
     paint();
     return;
@@ -663,6 +695,12 @@ function onClick(event) {
   }
   if (action === 'sheet-equalize') {
     store.ui.sheet.splitTouched = false;
+    refreshExpenseSplits();
+    paint();
+    return;
+  }
+  if (action === 'sheet-split-mode') {
+    store.ui.sheet.splitTouched = btn.dataset.id === 'custom';
     refreshExpenseSplits();
     paint();
     return;

@@ -22,13 +22,14 @@ function trip(ops, extra = {}) {
   };
 }
 
-function exp({ amount, currency = 'THB', account = 'shared', payerId = null, splits, category = 'food', description = '' }) {
+function exp({ amount, currency = 'THB', account = 'shared', payerId = null, payerIds, splits, category = 'food', description = '' }) {
   return {
     type: OP.EXPENSE,
     amountMinor: amount,
     currency,
     account,
     payerId,
+    payerIds,
     splits,
     category,
     description,
@@ -103,6 +104,48 @@ test('оплата с общака только за часть участник
   assert.equal(transfers[0].fromId, 'a');
   assert.equal(transfers[0].toId, 'b');
   assert.equal(transfers[0].amountMinor, 2000);
+});
+
+test('не все участвовали: кто не ходил, в расходе 0', () => {
+  const t = trip([
+    exp({
+      amount: 4000,
+      currency: 'RUB',
+      account: 'shared',
+      splits: [
+        { memberId: 'n', amountMinor: 2000 },
+        { memberId: 'o', amountMinor: 2000 },
+      ],
+    }),
+  ]);
+  const { balances, consumedAll } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(consumedAll.s, 0);
+  assert.equal(consumedAll.m, 0);
+  assert.equal(consumedAll.n, 2000);
+  assert.ok(balances.n < 0);
+  assert.ok(balances.s > 0);
+});
+
+test('сходили все, заплатили двое: остальные должны долю', () => {
+  const t = trip([
+    exp({
+      amount: 12000,
+      currency: 'RUB',
+      account: ACCOUNT.PERSONAL,
+      payerIds: ['n', 'o'],
+      splits: [
+        { memberId: 'n', amountMinor: 3000 },
+        { memberId: 'o', amountMinor: 3000 },
+        { memberId: 's', amountMinor: 3000 },
+        { memberId: 'm', amountMinor: 3000 },
+      ],
+    }),
+  ]);
+  const { balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(balances.n, 3000);
+  assert.equal(balances.o, 3000);
+  assert.equal(balances.s, -3000);
+  assert.equal(balances.m, -3000);
 });
 
 test('личная оплата за других: они должны плательщику свои доли', () => {

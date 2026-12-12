@@ -68,6 +68,7 @@ html.is-standalone {
     --bar: rgba(28, 28, 30, 0.94);
     --tab-off: #8e8e93;
   }
+  .tick-off { border-color: #3f3f46; }
 }
 
 * { box-sizing: border-box; }
@@ -321,6 +322,27 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .field-label { margin: 8px 0 6px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.field-label.flush { margin: 0; }
+.mini-tog {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--bg);
+  flex-shrink: 0;
+}
+.mini-tog-btn {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  color: var(--muted);
+}
+.mini-tog-btn.is-on { background: var(--card); color: var(--fg); box-shadow: var(--shadow); }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; min-width: 0; }
 .add-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 8px; }
 .chip-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -476,10 +498,13 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   cursor: pointer;
 }
 .person-row {
-  padding: 8px 10px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  min-height: 48px;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  min-height: 44px;
+  color: var(--muted);
+  background: transparent;
 }
 .person-row .grow,
 .member-row .grow,
@@ -492,7 +517,50 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 .person-row .muted.small,
 .member-row .muted.small,
 .balance-row .muted.small { margin: 0; }
-.person-row.is-on { background: var(--bg); border-color: var(--fg); }
+.person-row.is-on {
+  background: transparent;
+  border-bottom-color: var(--border);
+  color: var(--fg);
+}
+.select-list {
+  display: flex;
+  flex-direction: column;
+}
+.select-list .person-row:last-child,
+.select-list .person-split:last-child .person-row {
+  border-bottom: 0;
+}
+.tick {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.tick-off {
+  border: 1.5px solid #d4d4d8;
+  background: transparent;
+}
+.tick-on {
+  border: 1.5px solid #22c55e;
+  background: #22c55e;
+  color: #fff;
+}
+.split-quiet {
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  margin-right: 4px;
+}
+.hint.tight {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.35;
+  font-weight: 400;
+}
 .member-group { padding-bottom: 4px; }
 .pair-note {
   margin: 0 0 8px;
@@ -572,28 +640,32 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 }
 .ccy-chip.is-on { background: var(--primary); color: var(--primary-fg); }
 
+.amount-field > span { font-weight: 600; }
 .amount-box {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 56px;
-  padding: 4px 8px 4px 12px;
-  border: 1.5px solid var(--fg);
-  border-radius: 14px;
-  background: var(--card);
+  min-height: 52px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: text;
 }
 .amount-input {
   flex: 1;
   min-width: 0;
   border: 0;
   background: none;
-  font-size: 28px;
+  font-size: 32px;
   font-weight: 750;
   letter-spacing: -0.04em;
-  min-height: 44px;
+  min-height: 48px;
   padding: 0;
   outline: none;
+  caret-color: var(--fg);
 }
+.amount-input::placeholder { color: var(--border); }
 .cat-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -634,25 +706,29 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   cursor: pointer;
 }
 .tog.is-on { background: var(--primary); color: var(--primary-fg); }
-.person-split {
+.person-split { display: block; }
+.person-split.is-custom {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 92px;
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  gap: 8px;
   align-items: center;
 }
 .split-input {
   margin: 0;
   width: 100%;
-  min-height: 44px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg);
-  padding: 0 8px;
+  min-height: 40px;
+  border: 0;
+  border-bottom: 1.5px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 0 2px;
   font-size: 16px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   text-align: right;
+  outline: none;
 }
+.split-input:focus { border-bottom-color: var(--fg); }
 .total-box {
   margin-top: 8px;
   padding: 10px 12px;
