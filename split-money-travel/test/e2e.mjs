@@ -271,7 +271,7 @@ async function main() {
     await page.click('[data-action="open-topup"]');
     await page.waitForSelector('#sheet-amount');
     await page.fill('#sheet-amount', '80000');
-    await page.click('[data-action="toggle-ccy-menu"]');
+    await page.click('.picker-sheet [data-action="toggle-ccy-menu"]');
     await page.waitForSelector('[data-action="sheet-currency"][data-code="RUB"]');
     await page.click('[data-action="sheet-currency"][data-code="RUB"]');
     await page.click('[data-action="topup-save"]');
@@ -324,6 +324,9 @@ async function main() {
     assert.ok(editBox && editBox.height <= 48 && editBox.width <= 90, `edit btn too large ${JSON.stringify(editBox)}`);
     const bar = await page.locator('.pot-bar-fill').evaluate((el) => el.style.width);
     assert.ok(Number.parseFloat(bar) > 40, `green bar ${bar}`);
+    assert.ok(await page.locator('header [data-testid="ccy-menu"]').count());
+    assert.ok(await page.locator('[data-testid="pot-card"] .money-slash').count());
+    assert.match(await page.locator('[data-testid="who-spent"]').innerText(), /฿/);
     await shot(page, 'mobile-390-home-pot-edit.png');
 
     await page.click('[data-action="open-expense"]');
@@ -374,11 +377,12 @@ async function main() {
     await page.waitForSelector('.balance-row');
     assert.match(await page.locator('h1').innerText(), /Счета/);
     assert.ok(await page.locator('.spent-line').count());
+    assert.equal(await page.locator('.contrib').count(), 0);
     assert.equal(await page.locator('[data-testid="members-card"]').count(), 0);
     await shot(page, 'mobile-390-accounts-balances.png');
     await page.click('[data-action="toggle-members"]');
     await page.waitForSelector('.member-row');
-    assert.ok(await page.locator('.pair-note, .badge').count());
+    assert.ok(await page.locator('.pair-tag, .badge').count());
     await shot(page, 'mobile-390-accounts.png');
 
     await page.click('[data-tab="results"]');
@@ -391,6 +395,8 @@ async function main() {
       return el && /฿/.test(el.textContent || '');
     });
     await page.waitForSelector('[data-action="open-settle"]');
+    assert.match(await page.locator('[data-action="open-settle"]').first().getAttribute('aria-label'), /Рассчитаться/);
+    assert.equal((await page.locator('[data-action="open-settle"]').first().innerText()).trim(), '');
     await page.click('[data-action="open-settle"]');
     await page.waitForSelector('#sheet-amount');
     assert.match(await page.locator('.picker-sheet h2').innerText(), /Рассчитаться/);

@@ -145,7 +145,7 @@ button {
   padding: 0 16px;
   padding-top: calc(8px + var(--safe-top) + var(--header-extra-top, 0px));
   background: var(--bg);
-  z-index: 1;
+  z-index: 8;
 }
 .top-row {
   display: flex;
@@ -215,11 +215,12 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 
 .pot-card { padding-bottom: 0; overflow: hidden; }
 .pot-head { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.pot-copy { min-width: 0; flex: 1; }
 .plus-btn {
-  width: 44px;
-  height: 44px;
+  width: 36px;
+  height: 36px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--primary);
   color: var(--primary-fg);
   display: inline-flex;
@@ -278,13 +279,13 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 }
 .who-cell {
   display: flex;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   font-size: 14px;
   min-width: 0;
 }
-.who-cell span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.who-cell strong { font-variant-numeric: tabular-nums; }
+.who-cell > span:first-child { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 
 .cta-row { display: flex; gap: 8px; }
 .btn {
@@ -401,8 +402,10 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 }
 .name-line {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 .me-badge {
   display: inline-flex;
@@ -840,6 +843,36 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   min-width: 0;
 }
 .money-pair.is-end { align-items: flex-end; text-align: right; }
+.money-pair.is-slash {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  row-gap: 0;
+}
+.money-pair.is-slash.is-end { justify-content: flex-end; }
+.money-slash {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 18px;
+  line-height: 1;
+}
+.money-pair.is-slash .money-sub {
+  font-size: 15px;
+  font-weight: 500;
+  margin: 0;
+}
+.tiny-pair.is-slash { flex-wrap: nowrap; }
+.tiny-pair.is-slash .money-slash { font-size: 12px; }
+.tiny-pair.is-slash .money-sub { font-size: 12px; }
+.settle-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--primary);
+  color: var(--primary-fg);
+  flex-shrink: 0;
+}
 button.money-tap {
   cursor: pointer;
   min-height: 44px;
@@ -883,6 +916,11 @@ button.tiny-pair.money-tap { min-height: 36px; }
   align-items: baseline;
   gap: 6px;
   flex-wrap: wrap;
+}
+.pair-tag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
 }
 
 .amount-field > span { font-weight: 600; }
