@@ -194,6 +194,7 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
   const members = memberIdsOf(trip);
   const balances = emptyLedger(members);
   const paidPersonal = emptyLedger(members);
+  const paidOut = emptyLedger(members);
   const consumedAll = emptyLedger(members);
   const consumedFromPot = emptyLedger(members);
   const owed = new Map();
@@ -224,6 +225,7 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
         if (paidDrift && paidShares.length) paidShares[0].amountMinor += paidDrift;
         for (const row of paidShares) {
           add(paidPersonal, row.memberId, row.amountMinor);
+          add(paidOut, row.memberId, row.amountMinor);
           add(balances, row.memberId, row.amountMinor);
         }
         for (const row of splitBase) add(balances, row.memberId, -row.amountMinor);
@@ -241,11 +243,19 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
           const shortSplits = scaleSplits(splitBase, coverSum);
           for (const row of covers) {
             add(paidPersonal, row.memberId, row.amountMinor);
+            add(paidOut, row.memberId, row.amountMinor);
             add(balances, row.memberId, row.amountMinor);
           }
           for (const row of shortSplits) add(balances, row.memberId, -row.amountMinor);
         }
       }
+    } else if (op.type === OP.TOPUP) {
+      const amount = opAmountIn(op, base, rubPerUnit);
+      const ids = (op.contributorIds && op.contributorIds.length ? op.contributorIds : members).filter((id) =>
+        members.includes(id),
+      );
+      const parts = splitEvenly(amount, ids.length ? ids : members);
+      for (const row of parts) add(paidOut, row.memberId, row.amountMinor);
     } else if (op.type === OP.LOAN) {
       const amount = opAmountIn(op, base, rubPerUnit);
       addOwed(owed, op.toId, op.fromId, amount);
@@ -272,6 +282,7 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
     expenseBalances,
     loanPairs,
     paidPersonal,
+    paidOut,
     consumedAll,
     consumedFromPot,
     potSpent,
@@ -351,7 +362,7 @@ export function computeTrip(trip, rubPerUnit, displayCurrency) {
   const view = viewRatesForTrip(trip, cb);
   const pot = computePot(trip, cb, base);
   const expenses = computeExpenses(trip, view, display);
-  const { balances, paidPersonal, consumedAll, expenseBalances, loanPairs } = computeBalances(trip, view, base);
+  const { balances, paidPersonal, paidOut, consumedAll, expenseBalances, loanPairs } = computeBalances(trip, view, base);
   const transfers = mergeDirected([...(loanPairs || []), ...minTransfers(expenseBalances || {})]).map((row) => ({
     ...row,
     amountDisplay: convertMinor(row.amountMinor, base, display, view),
@@ -368,6 +379,7 @@ export function computeTrip(trip, rubPerUnit, displayCurrency) {
     balances,
     balancesDisplay,
     paidPersonal,
+    paidOut,
     consumedAll,
     transfers,
     potDisplay: {

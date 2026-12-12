@@ -398,6 +398,8 @@ async function main() {
     await page.waitForSelector('.balance-row');
     assert.match(await page.locator('h1').innerText(), /Счета/);
     assert.ok(await page.locator('.spent-line').count());
+    assert.match(await page.locator('.spent-line').first().innerText(), /оплатил/);
+    assert.ok(await page.locator('.bal-status').count());
     assert.equal(await page.locator('.contrib').count(), 0);
     assert.equal(await page.locator('[data-testid="members-card"]').count(), 0);
     await shot(page, 'mobile-390-accounts-balances.png');
@@ -413,6 +415,7 @@ async function main() {
       const el = document.querySelector('[data-testid="money-pair"] .money-main');
       return el && /฿/.test(el.textContent || '');
     });
+    await page.waitForSelector('.debt-names');
     await page.waitForSelector('[data-action="open-settle"]');
     assert.match(await page.locator('[data-action="open-settle"]').first().getAttribute('aria-label'), /Рассчитаться/);
     assert.equal((await page.locator('[data-action="open-settle"]').first().innerText()).trim(), '');

@@ -800,11 +800,22 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
 .contrib strong { color: var(--fg); font-size: 13px; }
 .balance-row { border-bottom: 1px solid var(--border); cursor: default; }
 .balance-row:last-child { border-bottom: 0; }
-.bal { text-align: right; display: flex; flex-direction: column; }
+.bal { text-align: right; display: flex; flex-direction: column; align-items: flex-end; }
 .bal.is-plus { color: var(--ok); }
 .bal.is-minus { color: var(--bad); }
+.bal-status {
+  font-size: 11px;
+  font-weight: 500;
+  color: inherit;
+  opacity: 0.75;
+}
 .debt-row { gap: 8px; border-bottom: 1px solid var(--border); padding: 8px 0; cursor: default; }
 .debt-row:last-child { border-bottom: 0; }
+.debt-names {
+  color: var(--muted);
+  font-weight: 650;
+  font-size: 14px;
+}
 
 .seg { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; }
 .seg-btn {

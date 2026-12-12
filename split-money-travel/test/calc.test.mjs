@@ -464,3 +464,68 @@ test('запас на обмен увеличивает рублёвый дол�
   assert.ok(buffered.balances.o < flat.balances.o);
   assert.equal(flat.consumedAll.n + flat.consumedAll.o, convertMinor(10000, 'THB', 'RUB', rates));
 });
+
+test('оплатил = касса + личные платежи, не доля в расходе', () => {
+  const t = trip(
+    [
+      { type: OP.TOPUP, amountMinor: 80000, currency: 'RUB', contributorIds: ['n', 'o', 's', 'm'] },
+      exp({
+        amount: 12000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        payerId: 'n',
+        splits: [
+          { memberId: 'n', amountMinor: 3000 },
+          { memberId: 'o', amountMinor: 3000 },
+          { memberId: 's', amountMinor: 3000 },
+          { memberId: 'm', amountMinor: 3000 },
+        ],
+      }),
+    ],
+    { fxSpreadPercent: 0 },
+  );
+  const { paidOut, paidPersonal, consumedAll, balances } = computeBalances(t, { RUB: 1 }, 'RUB');
+  assert.equal(paidPersonal.n, 12000);
+  assert.equal(paidOut.n, 32000);
+  assert.equal(paidOut.o, 20000);
+  assert.equal(consumedAll.n, 3000);
+  assert.equal(balances.n, 9000);
+  assert.equal(balances.o, -3000);
+});
+
+test('когда все рассчитались, балансы в нуле', () => {
+  const t = trip(
+    [
+      exp({
+        amount: 12000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        payerId: 'n',
+        splits: [
+          { memberId: 'n', amountMinor: 3000 },
+          { memberId: 'o', amountMinor: 3000 },
+          { memberId: 's', amountMinor: 3000 },
+          { memberId: 'm', amountMinor: 3000 },
+        ],
+      }),
+      { type: OP.LOAN, amountMinor: 5000, currency: 'RUB', fromId: 'o', toId: 's' },
+    ],
+    { fxSpreadPercent: 0 },
+  );
+  const first = computeTrip(t, { RUB: 1 }, 'RUB');
+  assert.ok(first.transfers.length >= 2);
+  for (const row of first.transfers) {
+    t.operations.push({
+      type: OP.SETTLEMENT,
+      amountMinor: row.amountMinor,
+      currency: 'RUB',
+      fromId: row.fromId,
+      toId: row.toId,
+    });
+  }
+  const after = computeTrip(t, { RUB: 1 }, 'RUB');
+  for (const id of ['n', 'o', 's', 'm']) {
+    assert.equal(after.balances[id], 0);
+  }
+  assert.equal(after.transfers.length, 0);
+});

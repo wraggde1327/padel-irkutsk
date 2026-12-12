@@ -434,14 +434,16 @@ function accountsTab(store, trip, summary, display) {
             .map((m) => {
               const value = summary.balances[m.id] || 0;
               const shown = summary.balancesDisplay[m.id] || 0;
-              const spent = summary.consumedAll[m.id] || 0;
+              const spent = summary.paidOut?.[m.id] || 0;
               const cls = shown > 0 ? 'is-plus' : shown < 0 ? 'is-minus' : '';
+              const status = shown > 0 ? ru.theyOweHim : shown < 0 ? ru.heOwes : ru.allSettled;
               return `
                 <div class="balance-row">
                   <span class="avatar">${esc(initials(m.name))}</span>
                   <span class="grow">
                     ${nameLine(trip, m.name, m.id)}
                     <span class="spent-line">
+                      <span class="muted small">${esc(ru.paidLabel)}</span>
                       ${moneyPair({
                         amountMinor: spent,
                         fromCode: summary.base,
@@ -449,6 +451,7 @@ function accountsTab(store, trip, summary, display) {
                         display,
                         clickable: false,
                         extraClass: 'tiny-pair',
+                        layout: 'slash',
                       })}
                     </span>
                   </span>
@@ -462,6 +465,7 @@ function accountsTab(store, trip, summary, display) {
                       align: 'end',
                       extraClass: cls,
                     })}
+                    <span class="bal-status">${esc(status)}</span>
                   </span>
                 </div>`;
             })
@@ -539,7 +543,7 @@ function resultsTab(store, trip, summary, display) {
                     return `
                     <div class="debt-row">
                       <div class="grow">
-                        <strong>${esc(from)} → ${esc(to)}</strong>
+                        <span class="debt-names">${esc(from)} → ${esc(to)}</span>
                         ${moneyPair({
                           amountMinor: row.amountMinor,
                           fromCode: summary.base,
