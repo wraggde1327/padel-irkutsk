@@ -34,14 +34,9 @@ function uniqueCodes(codes) {
   return out;
 }
 
-/** Иконки ввода: наша → поездка → $ → €, без повторов. */
-export function quickCurrencyOrder(homeCode, tripCode) {
-  return uniqueCodes([homeCode, tripCode, 'USD', 'EUR']);
-}
-
-/** Цикл по клику: наша + поездка + доллар. Остальные — из настроек. */
+/** Всегда в цикле: своя валюта и валюта поездки, без повторов. */
 export function lockedCycleCodes(homeCode, tripCode) {
-  return uniqueCodes([homeCode, tripCode, 'USD']);
+  return uniqueCodes([homeCode, tripCode]);
 }
 
 export function normalizeCycleExtras(raw) {
@@ -54,6 +49,16 @@ export function displayCycle(homeCode, tripCode, extraCodes = []) {
   const locked = lockedCycleCodes(homeCode, tripCode);
   const extras = normalizeCycleExtras(extraCodes).filter((code) => !locked.includes(code));
   return [...locked, ...extras];
+}
+
+/** Тот же список, что displayCycle — шторки и переключатели отображения. */
+export function quickCurrencyOrder(homeCode, tripCode, extraCodes = []) {
+  return displayCycle(homeCode, tripCode, extraCodes);
+}
+
+/** Список выбора в шторке: цикл плюс текущая валюта операции, если её уже нет в списке. */
+export function currencyPickerCodes(homeCode, tripCode, extraCodes = [], currentCode) {
+  return uniqueCodes([...displayCycle(homeCode, tripCode, extraCodes), currentCode]);
 }
 
 export function extraCycleOptions(homeCode, tripCode) {
