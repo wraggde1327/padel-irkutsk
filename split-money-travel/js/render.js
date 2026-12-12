@@ -287,14 +287,21 @@ function opAmountClass(op) {
   return 'is-minus';
 }
 
-function opAmountText(op) {
-  const money = formatMoney(op.amountMinor, op.currency);
-  if (op.type === 'expense') return `−${money}`;
-  if (op.type === 'topup') return `+${money}`;
-  return money;
+function opAmountHtml(trip, op, display) {
+  const signed = op.type === 'expense' ? -Math.abs(op.amountMinor) : op.amountMinor;
+  return moneyPair({
+    amountMinor: signed,
+    fromCode: op.currency,
+    trip,
+    display,
+    withSign: op.type === 'topup',
+    align: 'end',
+    extraClass: `op-amt ${opAmountClass(op)}`,
+    testid: 'op-amt',
+  });
 }
 
-function historyHtml(trip, openId) {
+function historyHtml(trip, openId, display) {
   const ops = [...(trip.operations || [])].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   if (!ops.length) {
     return `<section><div class="section-head"><h2>${esc(ru.history)}</h2></div><div class="card muted">${esc('Пока нет операций.')}</div></section>`;
@@ -330,7 +337,7 @@ function historyHtml(trip, openId) {
                     <span class="muted small">${esc(opSubtitle(trip, op))}</span>
                     ${who ? `<span class="op-who">${esc(who)}</span>` : ''}
                   </span>
-                  <span class="op-amt ${opAmountClass(op)}">${esc(opAmountText(op))}</span>
+                  ${opAmountHtml(trip, op, display)}
                 </button>
                 <button class="op-edit" type="button" data-action="edit-op" data-id="${esc(op.id)}" aria-label="${esc(ru.edit)}">${icon('pen', 18)}</button>
               </div>`;
@@ -370,7 +377,7 @@ function tripHome(store, trip, summary, display) {
           <button class="btn btn-soft" type="button" data-action="open-expense">${esc(ru.addExpense)}</button>
           <button class="btn btn-ghost btn-compact" type="button" data-action="open-loan">${esc(ru.toLoan)}</button>
         </div>
-        ${historyHtml(trip, store.ui.historyOpenId)}
+        ${historyHtml(trip, store.ui.historyOpenId, display)}
       </div>
     </main>
     ${tabsHtml('home')}

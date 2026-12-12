@@ -344,6 +344,9 @@ async function main() {
     await seedDemo(page);
     assert.ok(await page.locator('.op-amt.is-minus').count());
     assert.ok(await page.locator('.op-amt.is-loan').count());
+    assert.ok(await page.locator('.op-row:has-text("Снорклинг") .op-amt .money-sub').count());
+    assert.match(await page.locator('.op-row:has-text("Снорклинг") .op-amt .money-main').innerText(), /₽|฿/);
+    assert.match(await page.locator('.op-row:has-text("Снорклинг") .op-amt .money-sub').innerText(), /₽|฿/);
     const dinnerSub = await page.locator('.op-row:has-text("Ужин на пляже") .muted.small').innerText();
     assert.doesNotMatch(dinnerSub, /Никита|Оля|Саша|Маша|Все/);
     assert.match(dinnerSub, /общая касса/i);
