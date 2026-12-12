@@ -33,49 +33,115 @@ import {
 } from './money.js';
 import { loadRates } from './currency.js';
 import { ru, t } from './i18n.js';
+import { appFrameHeight, keyboardInset } from './viewport.js';
 
 const root = document.getElementById('app');
 const fileInput = document.getElementById('import-file');
 const CCY_HOLD_MS = 420;
 let store = loadState();
-let lastPaintKey = '';
+let lastRouteKey = '';
+let lastSheetKey = '';
 let chromeObserver = null;
 let pendingImport = null;
 let ccyHold = null;
+let revealTimer = 0;
 
-function pageScroller() {
-  return document.scrollingElement || document.documentElement;
+function routeKey() {
+  return `${store.ui.screen}|${store.ui.activeId}|${store.ui.tab || ''}`;
 }
 
-function syncChromeInsets() {
-  if (!root) return;
-  const tabs = root.querySelector('.tabs');
-  const botH = tabs ? Math.round(tabs.getBoundingClientRect().height) : 0;
-  root.style.setProperty('--chrome-bottom', `${botH}px`);
+function sheetKey() {
+  return `${store.ui.sheet?.type || ''}|${store.ui.sheet?.step || ''}|${store.ui.backupOpen ? 'b' : ''}|${store.ui.ratesOpen ? 'r' : ''}`;
 }
 
-function watchChromeInsets() {
-  syncChromeInsets();
-  if (typeof ResizeObserver === 'undefined') return;
-  if (!chromeObserver) chromeObserver = new ResizeObserver(() => syncChromeInsets());
-  chromeObserver.disconnect();
-  const tabs = root.querySelector('.tabs');
-  if (tabs) chromeObserver.observe(tabs);
+function overlayOpen() {
+  return Boolean(store.ui.sheet || store.ui.backupOpen || store.ui.ratesOpen);
 }
 
-function paintContextKey() {
-  return `${store.ui.screen}|${store.ui.activeId}|${store.ui.tab}|${store.ui.sheet?.type || ''}|${store.ui.sheet?.step || ''}`;
+function lockDocumentScroll() {
+  window.scrollTo(0, 0);
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
 }
 
-function restoreMainScroll(top) {
+function readScrollState() {
+  const page = document.getElementById('page-scroll');
+  const sheet = document.querySelector('.sheet-scroll') || document.querySelector('.picker-sheet');
+  return {
+    page: page ? page.scrollTop : 0,
+    sheet: sheet ? sheet.scrollTop : 0,
+  };
+}
+
+function restoreScroll(state, { keepPage, keepSheet }) {
   const apply = () => {
-    pageScroller().scrollTop = top;
+    lockDocumentScroll();
+    const page = document.getElementById('page-scroll');
+    if (page) page.scrollTop = keepPage ? state.page : 0;
+    const sheet = document.querySelector('.sheet-scroll') || document.querySelector('.picker-sheet');
+    if (sheet && keepSheet) sheet.scrollTop = state.sheet;
   };
   apply();
   requestAnimationFrame(() => {
     apply();
     requestAnimationFrame(apply);
   });
+}
+
+function syncViewportChrome() {
+  if (!root) return;
+  const vv = window.visualViewport;
+  const innerHeight = window.innerHeight || 0;
+  const visHeight = vv ? vv.height : innerHeight;
+  const kb = keyboardInset(innerHeight, vv);
+  const appH = appFrameHeight({
+    overlayOpen: overlayOpen() || document.documentElement.classList.contains('is-sheet-open'),
+    innerHeight,
+    visualHeight: visHeight,
+  });
+  const tabs = root.querySelector('.tabs');
+  const botH = tabs ? Math.round(tabs.getBoundingClientRect().height) : 0;
+  document.documentElement.style.setProperty('--kb-inset', `${kb}px`);
+  document.documentElement.style.setProperty('--vv-height', `${Math.round(visHeight)}px`);
+  document.documentElement.style.setProperty('--vv-offset', `${Math.round(vv?.offsetTop || 0)}px`);
+  document.documentElement.style.setProperty('--app-height', `${appH}px`);
+  root.style.setProperty('--chrome-bottom', `${botH}px`);
+}
+
+function watchChromeInsets() {
+  syncViewportChrome();
+  if (typeof ResizeObserver === 'undefined') return;
+  if (!chromeObserver) chromeObserver = new ResizeObserver(() => syncViewportChrome());
+  chromeObserver.disconnect();
+  const tabs = root.querySelector('.tabs');
+  if (tabs) chromeObserver.observe(tabs);
+}
+
+function revealFocusedField() {
+  const el = document.activeElement;
+  if (!el || !el.matches?.('input, textarea, select')) return;
+  const sheet = el.closest('.picker-sheet');
+  const scroller = el.closest('.sheet-scroll') || sheet || document.getElementById('page-scroll');
+  const vv = window.visualViewport;
+  const viewTop = vv ? vv.offsetTop : 0;
+  const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  const elRect = el.getBoundingClientRect();
+  const box = scroller ? scroller.getBoundingClientRect() : { top: viewTop, bottom: viewBottom };
+  const top = Math.max(box.top, viewTop) + 12;
+  const bottom = Math.min(box.bottom, viewBottom) - 12;
+  if (!scroller) {
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return;
+  }
+  if (elRect.bottom > bottom) scroller.scrollTop += elRect.bottom - bottom + 28;
+  else if (elRect.top < top) scroller.scrollTop -= top - elRect.top + 12;
+}
+
+function scheduleRevealFocusedField() {
+  window.clearTimeout(revealTimer);
+  revealTimer = window.setTimeout(() => {
+    requestAnimationFrame(revealFocusedField);
+  }, 50);
 }
 
 function persist() {
@@ -230,10 +296,11 @@ function descFromDom() {
 
 function paint() {
   if (!root) return;
-  const scroller = pageScroller();
-  const paintKey = paintContextKey();
-  const keepScroll = Boolean(scroller && paintKey === lastPaintKey);
-  const savedScroll = keepScroll ? scroller.scrollTop : 0;
+  const nextRoute = routeKey();
+  const nextSheet = sheetKey();
+  const keepPage = nextRoute === lastRouteKey;
+  const keepSheet = keepPage && nextSheet === lastSheetKey;
+  const savedScroll = readScrollState();
   const active = document.activeElement;
   const id = active && (active.id || active.getAttribute?.('data-id') || '');
   const tag = active && active.tagName;
@@ -243,14 +310,15 @@ function paint() {
   const action = active?.getAttribute?.('data-action');
   const dataId = active?.getAttribute?.('data-id');
   renderApp(root, store);
-  watchChromeInsets();
   persist();
-  const contextChanged = paintKey !== lastPaintKey;
-  lastPaintKey = paintKey;
-  const overlay = Boolean(store.ui.sheet || store.ui.backupOpen || store.ui.ratesOpen);
+  const sheetChanged = nextSheet !== lastSheetKey;
+  lastRouteKey = nextRoute;
+  lastSheetKey = nextSheet;
+  const overlay = overlayOpen();
   document.documentElement.classList.toggle('is-sheet-open', overlay);
   document.body.classList.toggle('is-sheet-open', overlay);
-  if (keepScroll) restoreMainScroll(savedScroll);
+  restoreScroll(savedScroll, { keepPage, keepSheet });
+  watchChromeInsets();
   if (restoreFocus) {
     let el = id ? document.getElementById(id) : null;
     if (!el && action && dataId) {
@@ -266,7 +334,7 @@ function paint() {
         }
       }
     }
-  } else if (contextChanged) {
+  } else if (sheetChanged) {
     const amount = document.getElementById('sheet-amount');
     const sheet = store.ui.sheet;
     const focusAmount =
@@ -845,7 +913,8 @@ function onClick(event) {
   }
   if (action === 'focus-amount') {
     const amount = document.getElementById('sheet-amount');
-    if (amount && event.target !== amount) amount.focus();
+    if (amount && event.target !== amount) amount.focus({ preventScroll: true });
+    scheduleRevealFocusedField();
     return;
   }
   if (action === 'open-expense') {
@@ -1409,8 +1478,24 @@ async function onImportFile(event) {
   }
 }
 
+function onGuardPointerDown(event) {
+  const node = event.target;
+  if (!(node instanceof Element)) return;
+  if (node.closest('input, textarea, select, option')) return;
+  if (node.closest('[data-action="cycle-or-pick-ccy"]')) return;
+  if (!node.closest('button, [data-action], a')) return;
+  event.preventDefault();
+}
+
+function onViewportChange() {
+  syncViewportChrome();
+  scheduleRevealFocusedField();
+}
+
 root?.addEventListener('click', onClick);
 root?.addEventListener('pointerdown', onCcyPointerDown);
+root?.addEventListener('mousedown', onGuardPointerDown);
+root?.addEventListener('touchstart', onGuardPointerDown, { passive: false });
 window.addEventListener('pointerup', onCcyPointerUp);
 window.addEventListener('pointercancel', onCcyPointerCancel);
 root?.addEventListener('contextmenu', (event) => {
@@ -1419,9 +1504,20 @@ root?.addEventListener('contextmenu', (event) => {
 root?.addEventListener('input', onInput);
 root?.addEventListener('change', onChange);
 root?.addEventListener('submit', onSubmit);
+root?.addEventListener('focusin', (event) => {
+  if (event.target.matches?.('input, textarea, select')) scheduleRevealFocusedField();
+});
 fileInput?.addEventListener('change', onImportFile);
-window.addEventListener('resize', syncChromeInsets);
-window.visualViewport?.addEventListener('resize', syncChromeInsets);
+window.addEventListener('resize', onViewportChange);
+window.visualViewport?.addEventListener('resize', onViewportChange);
+window.visualViewport?.addEventListener('scroll', onViewportChange);
+window.addEventListener(
+  'scroll',
+  () => {
+    if (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop) lockDocumentScroll();
+  },
+  { passive: true },
+);
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (store.ui.sheet || store.ui.backupOpen || store.ui.ratesOpen) {
