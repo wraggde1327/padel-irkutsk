@@ -152,12 +152,13 @@ function moneyPair({
 
 function rateCaption(trip) {
   const local = trip.localCurrency;
+  const home = trip.baseCurrency || 'RUB';
   const cb = Number(trip.rates.perRub[local]);
   const spread = tripSpreadPercent(trip);
   const view = ratesWithSpread(trip.rates.perRub, spread)[local];
-  if (!cb || local === 'RUB') return '';
-  if (!spread) return `1 ${currencySymbol(local)} = ${formatRate(cb)} ₽`;
-  return `${ru.spreadCbr} 1 ${currencySymbol(local)} = ${formatRate(cb)} ₽ · ${ru.spreadCalc} ${formatRate(view)} ₽ (+${spread}%)`;
+  if (!cb || local === home) return '';
+  if (!spread) return `1 ${local} = ${formatRate(cb)} ${home}`;
+  return `${ru.spreadCbr} 1 ${local} = ${formatRate(cb)} ${home} · ${ru.spreadCalc} ${formatRate(view)} ${home} (+${spread}%)`;
 }
 
 function potCard(trip, summary, display, { compact = false, ratesStatus = '' } = {}) {
@@ -178,7 +179,7 @@ function potCard(trip, summary, display, { compact = false, ratesStatus = '' } =
             layout: 'slash',
           })}
           <div class="rate-line">
-            ${caption ? `<p class="muted small rate-text">${esc(caption)}</p>` : ''}
+            ${caption ? `<p class="muted small rate-text" data-testid="rate-caption">${esc(caption)}</p>` : ''}
             <button class="icon-btn rate-ico" type="button" data-action="refresh-rates" aria-label="${esc(ru.refreshRates)}">${icon('refresh', 12)}</button>
             <button class="icon-btn rate-ico" type="button" data-action="open-rates" aria-label="${esc(ru.editRates)}">${icon('pen', 12)}</button>
           </div>

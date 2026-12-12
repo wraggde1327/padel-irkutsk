@@ -365,6 +365,7 @@ async function main() {
     assert.ok(await page.locator('[data-testid="pot-card"] .money-slash').count());
     assert.ok(await page.locator('[data-testid="pot-card"] [data-action="refresh-rates"]').count());
     assert.ok(await page.locator('[data-testid="pot-card"] [data-action="open-rates"]').count());
+    assert.match(await page.locator('[data-testid="rate-caption"]').innerText(), /1 THB = .+ RUB/);
     assert.match(await page.locator('[data-testid="who-spent"]').innerText(), /฿/);
     await page.click('header [data-action="cycle-or-pick-ccy"]');
     await page.waitForFunction(() => {
