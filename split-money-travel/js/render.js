@@ -934,7 +934,7 @@ function expenseSheet(trip, sheet, ccyMenu) {
           return `<button class="cat${on}" type="button" data-action="sheet-category" data-id="${item.id}">${icon(item.icon, 22)}<span>${esc(item.label)}</span></button>`;
         }).join('')}
       </div>
-      <label class="field">
+      <label class="field" data-testid="sheet-desc-field">
         <span>${esc(ru.description)}</span>
         <input class="input" id="sheet-desc" value="${esc(sheet.description || '')}" placeholder="${esc(ru.descriptionPh)}" autocomplete="off" />
       </label>
