@@ -16,11 +16,20 @@ export function keyboardAccessoryInset(_kbInset) {
   return 0;
 }
 
-/** Пока открыта шторка — не сжимаем приложение, иначе прыгает фон. */
-export function appFrameHeight({ overlayOpen, innerHeight, visualHeight }) {
-  const layout = Math.round(innerHeight || 0);
-  const vis = Math.round(visualHeight || layout || 0);
-  return overlayOpen ? layout : vis;
+/** Пока открыта шторка — держим высоту раскладки, не visualViewport. */
+export function appFrameHeight({ overlayOpen, innerHeight, visualHeight, restHeight = 0 }) {
+  const inner = Math.round(innerHeight || 0);
+  const rest = Math.round(restHeight || 0);
+  const vis = Math.round(visualHeight || inner || 0);
+  if (overlayOpen) return Math.max(inner, rest);
+  return vis;
+}
+
+/** Нижний зазор шторки: высота клавиатуры + 8–12px, без сжатия самой шторки. */
+export function sheetBottomPad(kbInset, comfort = 10) {
+  const kb = Math.max(0, Math.round(Number(kbInset) || 0));
+  const gap = Math.max(8, Math.min(12, Math.round(Number(comfort) || 10)));
+  return kb + gap;
 }
 
 /**

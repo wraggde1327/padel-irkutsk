@@ -5,6 +5,7 @@ import {
   keyboardAccessoryInset,
   keyboardInset,
   scrollDeltaToReveal,
+  sheetBottomPad,
   shouldBlockOverscroll,
 } from '../js/viewport.js';
 
@@ -43,8 +44,27 @@ describe('appFrameHeight', () => {
     assert.equal(appFrameHeight({ overlayOpen: true, innerHeight: 844, visualHeight: 500 }), 844);
   });
 
+  it('keeps rest height if innerHeight already shrank with the keyboard', () => {
+    assert.equal(
+      appFrameHeight({ overlayOpen: true, innerHeight: 400, visualHeight: 400, restHeight: 844 }),
+      844,
+    );
+  });
+
   it('follows visual viewport when the page itself is focused', () => {
     assert.equal(appFrameHeight({ overlayOpen: false, innerHeight: 844, visualHeight: 500 }), 500);
+  });
+});
+
+describe('sheetBottomPad', () => {
+  it('is only the comfort gap when the keyboard is closed', () => {
+    assert.equal(sheetBottomPad(0), 10);
+    assert.equal(sheetBottomPad(0, 8), 8);
+  });
+
+  it('adds keyboard inset plus 8–12px, without extra accessory', () => {
+    assert.equal(sheetBottomPad(444), 454);
+    assert.equal(sheetBottomPad(340, 10), 350);
   });
 });
 

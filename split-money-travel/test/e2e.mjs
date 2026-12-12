@@ -228,6 +228,45 @@ async function tap(page, selector, options = {}) {
   await page.locator(selector).first().tap(options);
 }
 
+async function waitSheetSettled(page) {
+  await page.waitForSelector('[data-testid="picker-sheet"]');
+  await page.locator('[data-testid="picker-sheet"]').evaluate(async (el) => {
+    await Promise.all((el.getAnimations?.() || []).map((a) => a.finished.catch(() => {})));
+  });
+}
+
+async function setFakeKeyboard(page, height) {
+  await page.evaluate((h) => {
+    const orig = window.visualViewport;
+    if (!window.__origVisualViewport) window.__origVisualViewport = orig;
+    const base = window.__origVisualViewport || orig;
+    const fake = {
+      get height() {
+        return h;
+      },
+      get width() {
+        return base?.width || 390;
+      },
+      offsetTop: 0,
+      offsetLeft: 0,
+      scale: 1,
+      addEventListener: (type, fn, opt) => base?.addEventListener(type, fn, opt),
+      removeEventListener: (type, fn, opt) => base?.removeEventListener(type, fn, opt),
+      dispatchEvent: (ev) => (base ? base.dispatchEvent(ev) : true),
+    };
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: fake });
+    window.dispatchEvent(new Event('resize'));
+  }, height);
+}
+
+async function restoreKeyboard(page) {
+  await page.evaluate(() => {
+    const orig = window.__origVisualViewport;
+    if (orig) Object.defineProperty(window, 'visualViewport', { configurable: true, value: orig });
+    window.dispatchEvent(new Event('resize'));
+  });
+}
+
 async function longPress(page, locator) {
   const box = await locator.boundingBox();
   assert.ok(box, 'longPress: no box');
@@ -334,6 +373,7 @@ async function main() {
     assert.match(await page.locator('h1').innerText(), /Пхукет 2026/);
 
     await tap(page, '[data-action="open-topup"]');
+    await waitSheetSettled(page);
     await page.waitForSelector('#sheet-amount');
     assert.equal(await page.locator('#sheet-amount').inputValue(), '');
     assert.equal(await page.locator('#sheet-amount').getAttribute('placeholder'), '0');
@@ -348,6 +388,7 @@ async function main() {
     assert.match(potText, /80 000/);
 
     await tap(page, '[data-action="open-expense"]');
+    await waitSheetSettled(page);
     await page.waitForSelector('#sheet-amount');
     assert.equal(await page.evaluate(() => document.activeElement?.id), 'sheet-amount');
     assert.equal(await page.locator('#sheet-amount').inputValue(), '');
@@ -370,26 +411,7 @@ async function main() {
     await shot(page, 'mobile-390-expense-amount.png');
     await shot(page, 'mobile-390-expense-sheet-padding.png');
     await shot(page, 'mobile-390-expense-step1-full.png');
-    await page.evaluate(() => {
-      const orig = window.visualViewport;
-      const fake = {
-        get height() {
-          return 400;
-        },
-        get width() {
-          return orig?.width || 390;
-        },
-        offsetTop: 0,
-        offsetLeft: 0,
-        scale: 1,
-        addEventListener: (type, fn, opt) => orig?.addEventListener(type, fn, opt),
-        removeEventListener: (type, fn, opt) => orig?.removeEventListener(type, fn, opt),
-        dispatchEvent: (ev) => (orig ? orig.dispatchEvent(ev) : true),
-      };
-      window.__origVisualViewport = orig;
-      Object.defineProperty(window, 'visualViewport', { configurable: true, value: fake });
-      window.dispatchEvent(new Event('resize'));
-    });
+    await setFakeKeyboard(page, 400);
     await page.locator('#sheet-desc').tap();
     await page.waitForFunction(() => {
       const field = document.querySelector('[data-testid="sheet-desc-field"]');
@@ -398,19 +420,27 @@ async function main() {
       const vv = window.visualViewport;
       const vvH = vv?.height || 0;
       const vvBottom = (vv?.offsetTop || 0) + vvH;
+      const kb = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-inset')) || 0;
+      const padVar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-pad')) || 0;
       const acc = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-accessory')) || 0;
       const footer = document.querySelector('.picker-sheet .sheet-footer');
       const footerTop = footer ? footer.getBoundingClientRect().top : vvH;
       const backdrop = document.querySelector('.picker-backdrop');
       const pad = backdrop ? parseFloat(getComputedStyle(backdrop).paddingBottom) : 0;
+      const backH = backdrop ? backdrop.getBoundingClientRect().height : 0;
       const sheetEl = document.querySelector('[data-testid="picker-sheet"]');
-      const sheetBottom = sheetEl ? sheetEl.getBoundingClientRect().bottom : 0;
-      const gap = vvBottom - sheetBottom;
+      const sheetBox = sheetEl ? sheetEl.getBoundingClientRect() : { bottom: 0, top: 0 };
+      const gap = vvBottom - sheetBox.bottom;
       const limit = Math.min(vvH, footerTop) - 12;
       return (
         acc === 0 &&
-        pad >= 8 &&
-        pad <= 12 &&
+        kb >= 80 &&
+        Math.abs(pad - padVar) < 2 &&
+        padVar >= kb + 8 &&
+        padVar <= kb + 12 &&
+        backH >= window.innerHeight - 8 &&
+        sheetBox.top >= 8 &&
+        sheetBox.top < 80 &&
         gap >= 0 &&
         gap <= 14 &&
         r.top >= 8 &&
@@ -419,11 +449,7 @@ async function main() {
       );
     });
     await shot(page, 'mobile-390-expense-desc-keyboard.png');
-    await page.evaluate(() => {
-      const orig = window.__origVisualViewport;
-      if (orig) Object.defineProperty(window, 'visualViewport', { configurable: true, value: orig });
-      window.dispatchEvent(new Event('resize'));
-    });
+    await restoreKeyboard(page);
     await page.fill('#sheet-amount', '4800');
     await tap(page, '[data-action="sheet-category"][data-id="food"]');
     await page.fill('#sheet-desc', 'Ужин на пляже');
@@ -666,20 +692,60 @@ async function main() {
     const accBefore = await pageScroll(page);
     const accTop = accBefore.max > 40 ? await setPageScroll(page, Math.min(140, accBefore.max)) : accBefore.top;
     await tap(page, '[data-action="toggle-members"]');
-    await page.waitForSelector('.member-row');
+    await waitSheetSettled(page);
+    await page.waitForSelector('[data-testid="members-sheet"] .member-row');
     if (accTop > 24) {
       const accAfter = await pageScroll(page);
       assert.ok(accAfter.top > 10, `accounts members toggle reset scroll ${accTop} -> ${accAfter.top}`);
     }
-    assert.ok(await page.locator('.pair-tag, .badge').count());
+    assert.ok(await page.locator('[data-testid="members-sheet"] .pair-tag, [data-testid="members-sheet"] .badge').count());
+    const membersGeo = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, h: r.height, vh: window.innerHeight };
+    });
+    assert.ok(membersGeo.vh - membersGeo.bottom <= 16, `members sheet should sit at the bottom ${JSON.stringify(membersGeo)}`);
+    await shot(page, 'mobile-390-accounts-members-sheet.png');
+    await tap(page, '.picker-sheet [data-action="close-sheet"]');
+    await page.waitForSelector('[data-testid="members-sheet"]', { state: 'detached' });
     await shot(page, 'mobile-390-accounts.png');
     await page.waitForSelector('[data-action="open-settle"]');
     assert.match(await page.locator('[data-action="open-settle"]').first().getAttribute('aria-label'), /Рассчитаться/);
     assert.equal((await page.locator('[data-action="open-settle"]').first().innerText()).trim(), '');
     await tap(page, '[data-action="open-settle"]');
+    await waitSheetSettled(page);
     await page.waitForSelector('#sheet-amount');
-    assert.match(await page.locator('.picker-sheet h2').innerText(), /Рассчитаться/);
+    assert.match(await page.locator('[data-testid="settle-sheet"]').innerText(), /Рассчитаться/);
+    const settleGeo = await page.locator('[data-testid="picker-sheet"]').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top, bottom: r.bottom, h: r.height, vh: window.innerHeight };
+    });
+    assert.ok(settleGeo.vh - settleGeo.bottom <= 16, `settle should sit at the bottom ${JSON.stringify(settleGeo)}`);
+    assert.ok(settleGeo.h < settleGeo.vh * 0.72, `settle should keep short height ${JSON.stringify(settleGeo)}`);
     await shot(page, 'mobile-390-accounts-settle.png');
+    const settleH = settleGeo.h;
+    await setFakeKeyboard(page, 400);
+    await page.locator('#sheet-amount').tap();
+    await page.waitForFunction((prevH) => {
+      const sheet = document.querySelector('[data-testid="picker-sheet"]');
+      const backdrop = document.querySelector('.picker-backdrop');
+      if (!sheet || !backdrop) return false;
+      const r = sheet.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const vvBottom = (vv?.offsetTop || 0) + (vv?.height || 0);
+      const backH = backdrop.getBoundingClientRect().height;
+      const gap = vvBottom - r.bottom;
+      return (
+        document.documentElement.classList.contains('is-keyboard') &&
+        backH >= window.innerHeight - 8 &&
+        Math.abs(r.height - prevH) < 48 &&
+        r.height > 180 &&
+        gap >= 0 &&
+        gap <= 14 &&
+        r.top > 20
+      );
+    }, settleH);
+    await shot(page, 'mobile-390-accounts-settle-keyboard.png');
+    await restoreKeyboard(page);
     await page.fill('#sheet-amount', '500');
     await tap(page, '[data-action="settle-save"]');
     await page.waitForSelector('.picker-sheet', { state: 'detached' });

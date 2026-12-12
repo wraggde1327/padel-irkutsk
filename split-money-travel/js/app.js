@@ -39,6 +39,7 @@ import {
   keyboardAccessoryInset,
   keyboardInset,
   scrollDeltaToReveal,
+  sheetBottomPad,
   shouldBlockOverscroll,
 } from './viewport.js';
 
@@ -48,6 +49,7 @@ const CCY_HOLD_MS = 420;
 let store = loadState();
 let lastRouteKey = '';
 let lastSheetKey = '';
+let lastOverlayKind = '';
 let chromeObserver = null;
 let pendingImport = null;
 let ccyHold = null;
@@ -66,6 +68,13 @@ function sheetKey() {
 
 function overlayOpen() {
   return Boolean(store.ui.sheet || store.ui.backupOpen || store.ui.ratesOpen);
+}
+
+function overlayKind() {
+  if (store.ui.sheet) return store.ui.sheet.type;
+  if (store.ui.backupOpen) return 'backup';
+  if (store.ui.ratesOpen) return 'rates';
+  return '';
 }
 
 function lockDocumentScroll() {
@@ -113,11 +122,13 @@ function syncViewportChrome() {
     overlayOpen: overlayOpen() || document.documentElement.classList.contains('is-sheet-open'),
     innerHeight,
     visualHeight: visHeight,
+    restHeight: restVisualHeight,
   });
   const tabs = root.querySelector('.tabs');
   const botH = tabs ? Math.round(tabs.getBoundingClientRect().height) : 0;
   document.documentElement.classList.toggle('is-keyboard', kb >= 80);
   document.documentElement.style.setProperty('--kb-inset', `${kb}px`);
+  document.documentElement.style.setProperty('--kb-pad', `${sheetBottomPad(kb)}px`);
   document.documentElement.style.setProperty('--kb-accessory', `${accessory}px`);
   document.documentElement.style.setProperty('--vv-height', `${Math.round(visHeight)}px`);
   document.documentElement.style.setProperty('--vv-offset', `${Math.round(offsetTop)}px`);
@@ -343,6 +354,17 @@ function closeOverlays() {
   store.ui.backupOpen = false;
   store.ui.ratesOpen = false;
   store.ui.importAsk = null;
+  store.ui.membersOpen = false;
+}
+
+function openMembersSheet() {
+  store.ui.sheet = { type: 'members' };
+  store.ui.membersOpen = true;
+}
+
+function finishSheet(fromMembers) {
+  closeOverlays();
+  if (fromMembers) openMembersSheet();
 }
 
 function ensureDraft() {
@@ -420,6 +442,16 @@ function paint() {
   const overlay = overlayOpen();
   document.documentElement.classList.toggle('is-sheet-open', overlay);
   document.body.classList.toggle('is-sheet-open', overlay);
+  const kind = overlayKind();
+  const overlayJustOpened = Boolean(kind) && kind !== lastOverlayKind;
+  lastOverlayKind = kind;
+  if (overlayJustOpened) {
+    const sheetEl = document.querySelector('.picker-sheet');
+    if (sheetEl) {
+      sheetEl.classList.add('is-entering');
+      sheetEl.addEventListener('animationend', () => sheetEl.classList.remove('is-entering'), { once: true });
+    }
+  }
   restoreScroll(savedScroll, { keepPage, keepSheet });
   const page = document.getElementById('page-scroll');
   if (overlay) {
@@ -1053,7 +1085,11 @@ function onClick(event) {
     return;
   }
   if (action === 'toggle-members') {
-    store.ui.membersOpen = store.ui.membersOpen !== true;
+    if (store.ui.sheet?.type === 'members') {
+      closeOverlays();
+    } else {
+      openMembersSheet();
+    }
     paint();
     return;
   }
@@ -1094,18 +1130,21 @@ function onClick(event) {
     return;
   }
   if (action === 'open-member') {
-    store.ui.sheet = { type: 'member', name: '', memberId: null, error: '' };
+    const fromMembers = store.ui.sheet?.type === 'members';
+    store.ui.sheet = { type: 'member', name: '', memberId: null, error: '', fromMembers };
     paint();
     return;
   }
   if (action === 'edit-member') {
     const m = trip()?.members.find((item) => item.id === btn.dataset.id);
-    store.ui.sheet = { type: 'member', name: m?.name || '', memberId: m?.id || null, error: '' };
+    const fromMembers = store.ui.sheet?.type === 'members';
+    store.ui.sheet = { type: 'member', name: m?.name || '', memberId: m?.id || null, error: '', fromMembers };
     paint();
     return;
   }
   if (action === 'open-link') {
-    store.ui.sheet = { type: 'link', linkIds: [], linkKind: 'couple', error: '' };
+    const fromMembers = store.ui.sheet?.type === 'members';
+    store.ui.sheet = { type: 'link', linkIds: [], linkKind: 'couple', error: '', fromMembers };
     paint();
     return;
   }
@@ -1131,7 +1170,7 @@ function onClick(event) {
     return;
   }
   if (action === 'close-sheet') {
-    closeOverlays();
+    finishSheet(Boolean(store.ui.sheet?.fromMembers));
     paint();
     return;
   }
@@ -1324,6 +1363,7 @@ function onClick(event) {
       paint();
       return;
     }
+    const fromMembers = Boolean(store.ui.sheet.fromMembers);
     if (store.ui.sheet.memberId) {
       const m = t0.members.find((item) => item.id === store.ui.sheet.memberId);
       if (m) m.name = name;
@@ -1332,7 +1372,7 @@ function onClick(event) {
       const added = addMember(t0, name);
       if (added && !t0.meId) t0.meId = added.id;
     }
-    closeOverlays();
+    finishSheet(fromMembers);
     toast(ru.toastSaved);
     return;
   }
@@ -1348,7 +1388,7 @@ function onClick(event) {
     t0.links = t0.links.filter((l) => !l.memberIds.includes(id));
     if (t0.meId === id) t0.meId = t0.members[0]?.id || null;
     touchTrip(t0);
-    closeOverlays();
+    finishSheet(Boolean(store.ui.sheet.fromMembers));
     toast(ru.toastDeleted);
     return;
   }
@@ -1372,8 +1412,9 @@ function onClick(event) {
       paint();
       return;
     }
+    const fromMembers = Boolean(store.ui.sheet.fromMembers);
     addLink(trip(), ids, store.ui.sheet.linkKind);
-    closeOverlays();
+    finishSheet(fromMembers);
     toast(ru.toastSaved);
     return;
   }

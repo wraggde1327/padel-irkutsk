@@ -458,7 +458,7 @@ function whoOwesCard(trip, summary, display) {
 }
 
 function accountsTab(store, trip, summary, display) {
-  const membersOpen = store.ui.membersOpen === true;
+  const membersOpen = store.ui.sheet?.type === 'members' || store.ui.membersOpen === true;
   const eyebrow = `${esc(trip.name)} · ${esc(formatDateRange(trip.startDate, trip.endDate))}`;
   return `
     ${topBar({
@@ -491,7 +491,7 @@ function accountsTab(store, trip, summary, display) {
             .map((m) => {
               const value = summary.balances[m.id] || 0;
               const shown = summary.balancesDisplay[m.id] || 0;
-              const spent = summary.paidOut?.[m.id] || 0;
+              const spent = summary.consumedAll?.[m.id] || 0;
               const cls = shown > 0 ? 'is-plus' : shown < 0 ? 'is-minus' : '';
               const kind = shown > 0 ? ru.overpaid : shown < 0 ? ru.debt : ru.allSettled;
               return `
@@ -509,6 +509,7 @@ function accountsTab(store, trip, summary, display) {
                         align: 'end',
                         extraClass: 'paid-pair',
                         layout: 'slash',
+                        testid: 'balance-spent',
                       })}
                     </div>
                     <div class="balance-debt">
@@ -530,18 +531,6 @@ function accountsTab(store, trip, summary, display) {
             .join('')}
         </section>
         ${whoOwesCard(trip, summary, display)}
-        ${
-          membersOpen
-            ? `<section class="card" data-testid="members-card">
-          <div class="section-head tight">
-            <h2>${esc(ru.members)} · ${trip.members.length}</h2>
-            <button class="linkish" type="button" data-action="open-link">${esc(ru.linkAction)}</button>
-          </div>
-          ${memberRows(trip) || `<p class="muted">${esc(ru.needMembers)}</p>`}
-          <p class="muted small">Связи только визуальные: долги считаются у каждого отдельно.</p>
-        </section>`
-            : ''
-        }
       </div>
     </main>
   `;
@@ -1095,6 +1084,22 @@ function expenseSheet(trip, sheet, ccyMenu) {
 
 function simpleOpSheet(trip, sheet, ccyMenu) {
   const editing = Boolean(sheet.editingId);
+  if (sheet.type === 'members') {
+    return `
+      <div class="sheet-head">
+        <h2>${esc(ru.members)} · ${trip.members.length}</h2>
+        <button class="icon-btn ghost" type="button" data-action="close-sheet" aria-label="${esc(ru.close)}">${icon('close', 16)}</button>
+      </div>
+      <div class="sheet-scroll" data-testid="members-sheet">
+        ${memberRows(trip) || `<p class="muted">${esc(ru.needMembers)}</p>`}
+        <p class="muted small">${esc(ru.linkHint)}</p>
+      </div>
+      <div class="sheet-footer">
+        <button class="btn btn-primary" type="button" data-action="open-member">${esc(ru.addMember)}</button>
+        <button class="btn btn-ghost" type="button" data-action="open-link">${esc(ru.linkAction)}</button>
+      </div>
+    `;
+  }
   if (sheet.type === 'topup') {
     return `
       <div class="sheet-head">
@@ -1141,7 +1146,7 @@ function simpleOpSheet(trip, sheet, ccyMenu) {
     const leftBase = formatMoney(sheet.remainingBase || 0, trip.baseCurrency);
     return `
       <div class="sheet-head">
-        <h2>${esc(ru.settleTitle)}</h2>
+        <h2 data-testid="settle-sheet">${esc(ru.settleTitle)}</h2>
         <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close', 16)}</button>
       </div>
       <p class="muted">${esc(memberName(trip, sheet.fromId))} возвращает ${esc(memberName(trip, sheet.toId))}</p>
