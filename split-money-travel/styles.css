@@ -1074,22 +1074,31 @@ button.tiny-pair.money-tap { min-height: 36px; }
 .cat span { font-size: 11px; line-height: 1.2; }
 .cat .ico { display: block; }
 .cat.is-on { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
-.toggle-pair {
+.toggle-pair,
+.toggle-triple {
+  width: 100%;
   display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 0;
   background: var(--bg);
   border-radius: 12px;
   padding: 3px;
 }
+.toggle-pair { grid-template-columns: 1fr 1fr; }
+.toggle-triple {
+  grid-template-columns: 1fr 1fr 1fr;
+  margin-bottom: 10px;
+}
 .tog {
-  min-height: 40px;
+  min-height: 44px;
   border: 0;
   border-radius: 10px;
   background: transparent;
   font-weight: 650;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.2;
+  padding: 6px 4px;
   cursor: pointer;
+  white-space: normal;
 }
 .tog.is-on { background: var(--primary); color: var(--primary-fg); }
 .person-split { display: block; }

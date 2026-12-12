@@ -243,9 +243,7 @@ function opSubtitle(trip, op) {
   if (op.type === 'expense') {
     const cat = categoryById(op.category);
     const acc = op.account === 'personal' ? ru.personalAccount : ru.sharedAccount;
-    const payers = expensePayerIds(op).map((id) => memberName(trip, id));
-    const payer = op.account === 'personal' && payers.length ? ` · ${payers.join(', ')}` : '';
-    return `${cat.label} · ${acc}${payer}`;
+    return `${cat.label} · ${acc}`;
   }
   if (op.type === 'topup') return ru.opTopup;
   if (op.type === 'loan') {
@@ -863,18 +861,33 @@ function peopleGrid({ members, trip, selectedIds, action, testid }) {
   </div>`;
 }
 
+function paidRowsHtml(trip, sheet) {
+  const byId = new Map((sheet.paidShares || []).map((row) => [row.memberId, row.amountMinor]));
+  return `<div class="select-list" data-testid="who-paid">
+    ${trip.members
+      .map((m) => {
+        const amount = byId.get(m.id) || 0;
+        return `<div class="person-split is-custom">
+          <div class="person-row${amount ? ' is-on' : ''}">
+            <span class="avatar">${esc(initials(m.name))}</span>
+            <span class="grow">${nameLine(trip, m.name, m.id)}</span>
+          </div>
+          ${minorInput(amount, 'sheet-paid', m.id)}
+        </div>`;
+      })
+      .join('')}
+  </div>`;
+}
+
 function expenseSheet(trip, sheet, ccyMenu) {
   const editing = Boolean(sheet.editingId);
   const step = Number(sheet.step) || 1;
   const title = editing ? ru.editExpense : ru.newExpense;
-  const selected = new Set(sheet.selectedIds || []);
-  const allOn = trip.members.length > 0 && trip.members.every((m) => selected.has(m.id));
   const total = Math.round(Number(sheet.amountMinor) || 0);
   const splits = sheet.splits || [];
   const diff = splitDiff(total, splits);
-  const custom = Boolean(sheet.splitTouched);
-  const forSelf = Boolean(sheet.forSelf);
-  const paidCustom = Boolean(sheet.paidTouched);
+  const whoMode = sheet.whoMode || (sheet.forSelf ? 'self' : 'all');
+  const paidMode = sheet.paidMode || 'me';
   const coverCustom = Boolean(sheet.coverTouched);
   const potLeft = potLeftForSheet(trip, sheet);
   const shortfall = sheet.account === ACCOUNT.PERSONAL ? 0 : Math.max(0, total - potLeft);
@@ -916,7 +929,8 @@ function expenseSheet(trip, sheet, ccyMenu) {
       ${editing ? `<button class="btn btn-danger" type="button" data-action="sheet-delete">${esc(ru.deleteOp)}</button>` : ''}
     `;
   }
-  const footerDiff = sheet.account === ACCOUNT.PERSONAL ? paidDiff : coverDiff || (custom ? diff : 0);
+  const footerDiff = sheet.account === ACCOUNT.PERSONAL ? paidDiff : coverDiff || diff;
+  const me = trip.members.find((m) => isMe(trip, m.id)) || trip.members[0];
   return `
     <div class="sheet-head">
       <h2>${esc(title)}</h2>
@@ -931,102 +945,50 @@ function expenseSheet(trip, sheet, ccyMenu) {
       </div>
       <button class="linkish" type="button" data-action="expense-back">${esc(ru.edit)}</button>
     </div>
-    <div class="section-head tight split-head">
-      <p class="field-label flush" data-testid="who-for-label">${esc(ru.whoParticipated)} ${selected.size}</p>
-      <div class="mini-tog">
-        <button class="mini-tog-btn${forSelf ? ' is-on' : ''}" type="button" data-action="sheet-for-self" data-testid="for-self">${esc(ru.forSelf)}</button>
-        <button class="mini-tog-btn${!forSelf && allOn ? ' is-on' : ''}" type="button" data-action="sheet-for-all">${esc(ru.forAll)}</button>
-        <button class="mini-tog-btn${!forSelf && !custom ? ' is-on' : ''}" type="button" data-action="sheet-equalize">${esc(ru.splitEqual)}</button>
-        <button class="mini-tog-btn${!forSelf && custom ? ' is-on' : ''}" type="button" data-action="sheet-split-mode" data-id="custom">${esc(ru.splitCustom)}</button>
-      </div>
+    <p class="field-label" data-testid="who-for-label">${esc(ru.whoPays)}</p>
+    <div class="toggle-triple" data-testid="who-mode">
+      <button class="tog${whoMode === 'all' ? ' is-on' : ''}" type="button" data-action="sheet-who" data-id="all">${esc(ru.forAll)}</button>
+      <button class="tog${whoMode === 'pick' ? ' is-on' : ''}" type="button" data-action="sheet-who" data-id="pick">${esc(ru.whoPick)}</button>
+      <button class="tog${whoMode === 'self' ? ' is-on' : ''}" type="button" data-action="sheet-who" data-id="self" data-testid="for-self">${esc(ru.forSelfLong)}</button>
     </div>
-    <p class="hint tight">${esc(forSelf ? ru.forSelfHint : ru.whoParticipatedHint)}</p>
-    ${peopleGrid({
-      members: trip.members,
-      trip,
-      selectedIds: sheet.selectedIds,
-      action: 'sheet-toggle-member',
-      testid: 'who-participated',
-    })}
     ${
-      custom
-        ? `<div class="select-list">
-        ${trip.members
-          .filter((m) => selected.has(m.id))
-          .map((m) => {
-            const split = splits.find((s) => s.memberId === m.id);
-            return `<div class="person-split is-custom">
-              <div class="person-row is-on">
-                <span class="avatar">${esc(initials(m.name))}</span>
-                <span class="grow">${nameLine(trip, m.name, m.id)}</span>
-              </div>
-              ${minorInput(split?.amountMinor || 0, 'sheet-split', m.id)}
-            </div>`;
+      whoMode === 'pick'
+        ? peopleGrid({
+            members: trip.members,
+            trip,
+            selectedIds: sheet.selectedIds,
+            action: 'sheet-toggle-member',
+            testid: 'who-participated',
           })
-          .join('')}
-      </div>`
-        : ''
+        : whoMode === 'self' && me
+          ? peopleGrid({
+              members: [me],
+              trip,
+              selectedIds: [me.id],
+              action: 'sheet-toggle-member',
+              testid: 'who-participated',
+            })
+          : ''
     }
-    ${
-      forSelf
-        ? ''
-        : `<p class="field-label">${esc(ru.payFrom)}</p>
-    <div class="toggle-pair">
+    <p class="field-label" data-testid="pay-from-label">${esc(ru.payFrom)}</p>
+    <div class="toggle-pair" data-testid="pay-from">
       <button class="tog${sheet.account !== 'personal' ? ' is-on' : ''}" type="button" data-action="sheet-account" data-id="shared">${esc(ru.shared)}</button>
       <button class="tog${sheet.account === 'personal' ? ' is-on' : ''}" type="button" data-action="sheet-account" data-id="personal">${esc(ru.personal)}</button>
     </div>
     ${
       sheet.account === 'personal'
-        ? `<p class="hint tight">${esc(ru.whoPaidHint)}</p>`
+        ? `<p class="hint tight">${esc(ru.whoPaidHint)}</p>
+    <p class="field-label" data-testid="who-paid-label">${esc(ru.whoPaid)}</p>
+    <div class="toggle-triple" data-testid="paid-mode">
+      <button class="tog${paidMode === 'all' ? ' is-on' : ''}" type="button" data-action="sheet-paid-mode" data-id="all">${esc(ru.paidAll)}</button>
+      <button class="tog${paidMode === 'pick' ? ' is-on' : ''}" type="button" data-action="sheet-paid-mode" data-id="pick">${esc(ru.paidPick)}</button>
+      <button class="tog${paidMode === 'me' ? ' is-on' : ''}" type="button" data-action="sheet-paid-mode" data-id="me">${esc(ru.paidMe)}</button>
+    </div>
+    ${paidRowsHtml(trip, sheet)}`
         : `<p class="hint tight">${esc(shortfall ? t('hintPotShort', { amount: formatMoney(shortfall, sheet.currency) }) : t('hintPotOk', { amount: formatMoney(potLeft, sheet.currency) }))}</p>`
-    }`
     }
     ${
-      forSelf
-        ? ''
-        : sheet.account === 'personal'
-        ? (() => {
-            const payerIds = (sheet.payerIds || []).filter(Boolean);
-            const payerSet = new Set(payerIds);
-            return `<div class="section-head tight">
-        <p class="field-label flush" data-testid="who-paid-label">${esc(ru.whoPaid)} ${payerIds.length}</p>
-        <div class="mini-tog">
-          <button class="mini-tog-btn${!paidCustom && payerIds.length === 1 && isMe(trip, payerIds[0]) ? ' is-on' : ''}" type="button" data-action="sheet-paid-me">${esc(ru.paidMe)}</button>
-          <button class="mini-tog-btn${paidCustom ? ' is-on' : ''}" type="button" data-action="sheet-paid-custom">${esc(ru.splitCustom)}</button>
-        </div>
-      </div>
-      ${peopleGrid({
-        members: trip.members,
-        trip,
-        selectedIds: payerIds,
-        action: 'sheet-toggle-payer',
-        testid: 'who-paid',
-      })}
-      ${
-        paidCustom
-          ? `<div class="select-list">
-        ${trip.members
-          .filter((m) => payerSet.has(m.id))
-          .map((m) => {
-            const row = (sheet.paidShares || []).find((item) => item.memberId === m.id);
-            const amount = row ? row.amountMinor : 0;
-            return `<div class="person-split is-custom">
-              <div class="person-row${amount ? ' is-on' : ''}">
-                <span class="avatar">${esc(initials(m.name))}</span>
-                <span class="grow">${nameLine(trip, m.name, m.id)}</span>
-              </div>
-              ${minorInput(amount, 'sheet-paid', m.id)}
-            </div>`;
-          })
-          .join('')}
-      </div>`
-          : ''
-      }`;
-          })()
-        : ''
-    }
-    ${
-      !forSelf && sheet.account !== 'personal' && shortfall > 0
+      sheet.account !== 'personal' && shortfall > 0
         ? `<div class="section-head tight">
         <p class="field-label flush">${esc(ru.coverTitle)}</p>
         <div class="mini-tog">
