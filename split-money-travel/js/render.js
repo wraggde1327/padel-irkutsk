@@ -890,6 +890,8 @@ function expenseSheet(trip, sheet, ccyMenu) {
   const splits = sheet.splits || [];
   const diff = splitDiff(total, splits);
   const whoMode = sheet.whoMode || (sheet.forSelf ? 'self' : 'all');
+  const whoCount =
+    whoMode === 'self' ? 1 : whoMode === 'all' ? trip.members.length : (sheet.selectedIds || []).length;
   const paidMode = sheet.paidMode || 'me';
   const coverCustom = Boolean(sheet.coverTouched);
   const potLeft = potLeftForSheet(trip, sheet);
@@ -952,7 +954,7 @@ function expenseSheet(trip, sheet, ccyMenu) {
       </div>
       <button class="linkish" type="button" data-action="expense-back">${esc(ru.edit)}</button>
     </div>
-    <p class="field-label" data-testid="who-for-label">${esc(ru.whoPays)}</p>
+    <p class="field-label" data-testid="who-for-label">${esc(t('membersDot', { n: whoCount }))}</p>
     <div class="toggle-triple" data-testid="who-mode">
       <button class="tog${whoMode === 'all' ? ' is-on' : ''}" type="button" data-action="sheet-who" data-id="all">${esc(ru.forAll)}</button>
       <button class="tog${whoMode === 'pick' ? ' is-on' : ''}" type="button" data-action="sheet-who" data-id="pick">${esc(ru.whoPick)}</button>

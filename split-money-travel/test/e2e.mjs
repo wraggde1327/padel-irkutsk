@@ -455,7 +455,7 @@ async function main() {
     await page.waitForSelector('[data-action="expense-save"]');
     assert.equal(await page.locator('[data-action="expense-save"]').isDisabled(), false);
     await page.waitForSelector('[data-testid="who-for-label"]');
-    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /Кто платит/);
+    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /Участники\s*·\s*4/);
     assert.equal(await page.locator('[data-testid="who-participated"]').count(), 0);
     assert.match(await page.locator('[data-testid="pay-from-label"]').innerText(), /Откуда платим/);
     assert.match(await page.locator('[data-testid="pay-from"]').innerText(), /Общая касса[\s\S]*Личные счета/);
@@ -493,8 +493,10 @@ async function main() {
     await tap(page, '[data-action="sheet-toggle-member"][data-id="m4"]');
     await page.waitForFunction(() => {
       const row = document.querySelector('[data-action="sheet-toggle-member"][data-id="m4"]');
-      return row && !row.classList.contains('is-on');
+      const label = document.querySelector('[data-testid="who-for-label"]');
+      return row && !row.classList.contains('is-on') && /Участники\s*·\s*3/.test(label?.textContent || '');
     });
+    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /Участники\s*·\s*3/);
     await shot(page, 'mobile-390-expense-not-all.png');
     await tap(page, '[data-action="sheet-who"][data-id="all"]');
     await page.waitForFunction(() => !document.querySelector('[data-testid="who-participated"]'));
@@ -625,7 +627,7 @@ async function main() {
     await page.fill('#sheet-amount', '10000');
     await tap(page, '[data-action="expense-next"]');
     await page.waitForSelector('[data-testid="who-for-label"]');
-    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /Кто платит/);
+    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /Участники\s*·\s*4/);
     assert.equal(await page.locator('[data-testid="who-participated"]').count(), 0);
     await tap(page, '[data-action="sheet-who"][data-id="pick"]');
     await page.waitForSelector('[data-testid="who-participated"]');
@@ -662,8 +664,10 @@ async function main() {
     await tap(page, '[data-action="sheet-who"][data-id="self"]');
     await page.waitForFunction(() => {
       const grid = document.querySelector('[data-testid="who-participated"]');
-      return grid && grid.querySelectorAll('.people-cell').length === 1;
+      const label = document.querySelector('[data-testid="who-for-label"]');
+      return grid && grid.querySelectorAll('.people-cell').length === 1 && /Участники\s*·\s*1/.test(label?.textContent || '');
     });
+    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /Участники\s*·\s*1/);
     assert.equal(await page.locator('[data-testid="who-paid"]').count(), 1);
     await shot(page, 'mobile-390-expense-for-self.png');
     await tap(page, '[data-action="close-sheet"]');
@@ -793,7 +797,7 @@ async function main() {
     await page.waitForSelector('[data-action="sheet-delete"]');
     await tap(page, '[data-action="expense-next"]');
     await page.waitForSelector('[data-testid="who-mode"]');
-    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /Кто платит/);
+    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /Участники\s*·\s*4/);
     assert.equal(await page.locator('[data-testid="who-participated"]').count(), 0);
     assert.match(await page.locator('[data-testid="pay-from"]').innerText(), /Общая касса/);
     await tap(page, '[data-action="sheet-account"][data-id="personal"]');
