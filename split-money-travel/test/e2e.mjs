@@ -419,9 +419,23 @@ async function main() {
     });
     assert.ok(sheetGeo.h / sheetGeo.vh >= 0.88, `expense sheet should be nearly full height ${JSON.stringify(sheetGeo)}`);
     assert.ok(sheetGeo.top >= 8, `expense sheet needs top gap ${JSON.stringify(sheetGeo)}`);
+    const catGap = await page.locator('.cat-grid').evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return {
+        row: parseFloat(cs.rowGap),
+        col: parseFloat(cs.columnGap),
+        mt: parseFloat(cs.marginTop),
+        mb: parseFloat(cs.marginBottom),
+      };
+    });
+    assert.ok(catGap.row >= 12, `cat row-gap ${JSON.stringify(catGap)}`);
+    assert.ok(catGap.col >= 6 && catGap.col <= 8, `cat column-gap ${JSON.stringify(catGap)}`);
+    assert.ok(catGap.mt >= 4, `cat margin-top ${JSON.stringify(catGap)}`);
+    assert.ok(catGap.mb >= 4, `cat margin-bottom ${JSON.stringify(catGap)}`);
     await shot(page, 'mobile-390-expense-amount.png');
     await shot(page, 'mobile-390-expense-sheet-padding.png');
     await shot(page, 'mobile-390-expense-step1-full.png');
+    await shot(page, 'mobile-390-expense-cats-gap.png');
     await setFakeKeyboard(page, 400);
     await page.locator('#sheet-desc').tap();
     await page.waitForFunction(() => {
