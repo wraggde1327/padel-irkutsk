@@ -743,6 +743,20 @@ function reviewBlock(trip, sheet) {
     </div>`;
 }
 
+function peopleGrid({ members, trip, selectedIds, action, testid }) {
+  const selected = new Set(selectedIds || []);
+  return `<div class="people-grid" data-testid="${esc(testid)}">
+    ${members
+      .map((m) => {
+        const on = selected.has(m.id) ? ' is-on' : '';
+        return `<button class="people-cell${on}" type="button" data-action="${esc(action)}" data-id="${esc(m.id)}">
+        <span>${esc(m.name)}${isMe(trip, m.id) ? ` · ${esc(ru.iAm)}` : ''}</span>
+      </button>`;
+      })
+      .join('')}
+  </div>`;
+}
+
 function expenseSheet(trip, sheet, ccyMenu) {
   const editing = Boolean(sheet.editingId);
   const step = Number(sheet.step) || 1;
@@ -754,7 +768,6 @@ function expenseSheet(trip, sheet, ccyMenu) {
   const diff = splitDiff(total, splits);
   const custom = Boolean(sheet.splitTouched);
   const paidCustom = Boolean(sheet.paidTouched);
-  const paidEqual = Boolean(sheet.paidEqual);
   const coverCustom = Boolean(sheet.coverTouched);
   const potLeft = potLeftForSheet(trip, sheet);
   const shortfall = sheet.account === ACCOUNT.PERSONAL ? 0 : Math.max(0, total - potLeft);
@@ -769,12 +782,6 @@ function expenseSheet(trip, sheet, ccyMenu) {
     (sheet.account === ACCOUNT.PERSONAL || coverDiff === 0);
   const per = splits.length ? Math.round(total / splits.length) : 0;
   const cat = categoryById(sheet.category);
-  const paidPeople = (() => {
-    const ids = new Set(sheet.selectedIds || []);
-    if (trip.meId) ids.add(trip.meId);
-    for (const row of sheet.paidShares || []) ids.add(row.memberId);
-    return trip.members.filter((m) => ids.has(m.id));
-  })();
   if (step === 1) {
     return `
       <div class="sheet-head">
@@ -818,22 +825,21 @@ function expenseSheet(trip, sheet, ccyMenu) {
       <button class="linkish" type="button" data-action="expense-back">${esc(ru.edit)}</button>
     </div>
     <div class="section-head tight">
-      <p class="field-label flush">${esc(ru.whoParticipated)}</p>
+      <p class="field-label flush" data-testid="who-for-label">${esc(ru.whoParticipated)} ${selected.size}</p>
       <div class="mini-tog">
+        <button class="mini-tog-btn${allOn ? ' is-on' : ''}" type="button" data-action="sheet-for-all">${esc(ru.forAll)}</button>
         <button class="mini-tog-btn${!custom ? ' is-on' : ''}" type="button" data-action="sheet-equalize">${esc(ru.splitEqual)}</button>
         <button class="mini-tog-btn${custom ? ' is-on' : ''}" type="button" data-action="sheet-split-mode" data-id="custom">${esc(ru.splitCustom)}</button>
       </div>
     </div>
     <p class="hint tight">${esc(ru.whoParticipatedHint)}</p>
-    <div class="pill-row" data-testid="who-participated">
-      <button class="pill${allOn ? ' is-on' : ''}" type="button" data-action="sheet-for-all">${esc(ru.forAll)}</button>
-      ${trip.members
-        .map((m) => {
-          const on = selected.has(m.id);
-          return `<button class="pill${on ? ' is-on' : ''}" type="button" data-action="sheet-toggle-member" data-id="${esc(m.id)}">${esc(m.name)}${isMe(trip, m.id) ? ` · ${esc(ru.iAm)}` : ''}</button>`;
-        })
-        .join('')}
-    </div>
+    ${peopleGrid({
+      members: trip.members,
+      trip,
+      selectedIds: sheet.selectedIds,
+      action: 'sheet-toggle-member',
+      testid: 'who-participated',
+    })}
     ${
       custom
         ? `<div class="select-list">
@@ -860,23 +866,33 @@ function expenseSheet(trip, sheet, ccyMenu) {
     </div>
     ${
       sheet.account === 'personal'
-        ? paidCustom || paidEqual
-          ? `<p class="hint tight">${esc(ru.whoPaidHint)}</p>`
-          : ''
+        ? `<p class="hint tight">${esc(ru.whoPaidHint)}</p>`
         : `<p class="hint tight">${esc(shortfall ? t('hintPotShort', { amount: formatMoney(shortfall, sheet.currency) }) : t('hintPotOk', { amount: formatMoney(potLeft, sheet.currency) }))}</p>`
     }
     ${
       sheet.account === 'personal'
-        ? `<div class="section-head tight">
-        <p class="field-label flush">${esc(ru.whoPaid)}</p>
+        ? (() => {
+            const payerIds = (sheet.payerIds || []).filter(Boolean);
+            const payerSet = new Set(payerIds);
+            return `<div class="section-head tight">
+        <p class="field-label flush" data-testid="who-paid-label">${esc(ru.whoPaid)} ${payerIds.length}</p>
         <div class="mini-tog">
-          <button class="mini-tog-btn${!paidCustom && !paidEqual ? ' is-on' : ''}" type="button" data-action="sheet-paid-me">${esc(ru.paidMe)}</button>
-          <button class="mini-tog-btn${paidEqual && !paidCustom ? ' is-on' : ''}" type="button" data-action="sheet-paid-equal">${esc(ru.paidEqual)}</button>
+          <button class="mini-tog-btn${!paidCustom && payerIds.length === 1 && isMe(trip, payerIds[0]) ? ' is-on' : ''}" type="button" data-action="sheet-paid-me">${esc(ru.paidMe)}</button>
+          <button class="mini-tog-btn${paidCustom ? ' is-on' : ''}" type="button" data-action="sheet-paid-custom">${esc(ru.splitCustom)}</button>
         </div>
       </div>
-      <div class="select-list" data-testid="who-paid">
-        ${paidPeople
-          .filter((m) => paidCustom || paidEqual || ((sheet.paidShares || []).find((item) => item.memberId === m.id)?.amountMinor || 0) > 0)
+      ${peopleGrid({
+        members: trip.members,
+        trip,
+        selectedIds: payerIds,
+        action: 'sheet-toggle-payer',
+        testid: 'who-paid',
+      })}
+      ${
+        paidCustom
+          ? `<div class="select-list">
+        ${trip.members
+          .filter((m) => payerSet.has(m.id))
           .map((m) => {
             const row = (sheet.paidShares || []).find((item) => item.memberId === m.id);
             const amount = row ? row.amountMinor : 0;
@@ -889,8 +905,10 @@ function expenseSheet(trip, sheet, ccyMenu) {
             </div>`;
           })
           .join('')}
-      </div>
-      ${!paidCustom && !paidEqual ? `<p class="hint tight">${esc(ru.othersPaidZero)}</p>` : ''}`
+      </div>`
+          : ''
+      }`;
+          })()
         : ''
     }
     ${

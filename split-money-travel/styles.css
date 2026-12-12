@@ -455,6 +455,31 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   background: var(--ok-bg);
   color: var(--ok);
 }
+.people-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.people-cell {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.people-cell.is-on {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
 .name-chip > button:last-child {
   width: 28px;
   height: 28px;
@@ -467,6 +492,7 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 8px;
+  flex-wrap: wrap;
 }
 .section-head.tight { margin: 0 0 8px; }
 .section-head h2 { margin: 0; }
@@ -1080,12 +1106,14 @@ html.is-sheet-open body {
 .sheet-scroll {
   flex: 1 1 auto;
   min-height: 0;
+  max-height: calc(92dvh - 210px);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding-bottom: 4px;
 }
 .sheet-footer {
   flex: 0 0 auto;

@@ -321,17 +321,20 @@ function refreshPaidShares() {
   const sheet = store.ui.sheet;
   if (!sheet || sheet.type !== 'expense') return;
   const total = Math.round(Number(sheet.amountMinor) || 0);
-  const selected = sheet.selectedIds || [];
   const me = tripMeId();
-  const ids = [...new Set([...(me ? [me] : []), ...selected])];
-  if (sheet.paidTouched) {
-    sheet.paidShares = splitsForMembers(total, ids, sheet.paidShares).splits;
-  } else if (sheet.paidEqual) {
-    sheet.paidShares = splitEvenly(total, selected.length ? selected : ids);
-  } else {
-    sheet.paidShares = mePaysAll(total, ids, me);
+  let payers = [...new Set(sheet.payerIds || [])].filter(Boolean);
+  if (!payers.length) payers = me ? [me] : [];
+  sheet.payerIds = payers;
+  if (!payers.length) {
+    sheet.paidShares = [];
+    sheet.payerId = null;
+    return;
   }
-  sheet.payerIds = (sheet.paidShares || []).filter((row) => row.amountMinor > 0).map((row) => row.memberId);
+  if (sheet.paidTouched) {
+    sheet.paidShares = splitsForMembers(total, payers, sheet.paidShares).splits;
+  } else {
+    sheet.paidShares = splitEvenly(total, payers);
+  }
   sheet.payerId = sheet.payerIds[0] || null;
 }
 
@@ -802,13 +805,19 @@ function onClick(event) {
     store.ui.sheet.paidTouched = false;
     store.ui.sheet.paidEqual = false;
     store.ui.sheet.coverTouched = false;
+    if (btn.dataset.id === ACCOUNT.PERSONAL) {
+      const me = tripMeId();
+      if (!(store.ui.sheet.payerIds || []).length) store.ui.sheet.payerIds = me ? [me] : [];
+    }
     refreshExpenseSplits();
     paint();
     return;
   }
   if (action === 'sheet-paid-me') {
+    const me = tripMeId();
     store.ui.sheet.paidTouched = false;
     store.ui.sheet.paidEqual = false;
+    store.ui.sheet.payerIds = me ? [me] : [];
     refreshPaidShares();
     paint();
     return;
@@ -816,6 +825,14 @@ function onClick(event) {
   if (action === 'sheet-paid-equal') {
     store.ui.sheet.paidTouched = false;
     store.ui.sheet.paidEqual = true;
+    store.ui.sheet.payerIds = [...(store.ui.sheet.selectedIds || [])];
+    refreshPaidShares();
+    paint();
+    return;
+  }
+  if (action === 'sheet-paid-custom') {
+    store.ui.sheet.paidTouched = true;
+    store.ui.sheet.paidEqual = false;
     refreshPaidShares();
     paint();
     return;
@@ -836,13 +853,17 @@ function onClick(event) {
     return;
   }
   if (action === 'sheet-toggle-payer') {
+    const id = btn.dataset.id;
     const set = new Set(store.ui.sheet.payerIds || []);
-    if (set.has(btn.dataset.id)) set.delete(btn.dataset.id);
-    else set.add(btn.dataset.id);
+    if (set.has(id)) {
+      if (set.size <= 1) return;
+      set.delete(id);
+    } else {
+      set.add(id);
+    }
     store.ui.sheet.payerIds = [...set];
     store.ui.sheet.payerId = store.ui.sheet.payerIds[0] || null;
-    store.ui.sheet.paidEqual = true;
-    store.ui.sheet.paidTouched = false;
+    if (!store.ui.sheet.paidTouched) store.ui.sheet.paidEqual = true;
     refreshPaidShares();
     paint();
     return;
@@ -866,8 +887,12 @@ function onClick(event) {
   if (action === 'sheet-toggle-member') {
     const id = btn.dataset.id;
     const set = new Set(store.ui.sheet.selectedIds || []);
-    if (set.has(id)) set.delete(id);
-    else set.add(id);
+    if (set.has(id)) {
+      if (set.size <= 1) return;
+      set.delete(id);
+    } else {
+      set.add(id);
+    }
     store.ui.sheet.selectedIds = [...set];
     refreshExpenseSplits();
     paint();

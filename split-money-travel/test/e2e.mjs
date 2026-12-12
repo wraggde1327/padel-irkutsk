@@ -329,9 +329,38 @@ async function main() {
     await page.click('[data-action="open-expense"]');
     await page.fill('#sheet-amount', '10000');
     await page.click('[data-action="expense-next"]');
+    await page.waitForSelector('[data-testid="who-for-label"]');
+    assert.match(await page.locator('[data-testid="who-for-label"]').innerText(), /За кого 4/);
     await page.click('[data-action="sheet-account"][data-id="personal"]');
     await page.waitForSelector('[data-testid="who-paid"]');
     await page.waitForSelector('[data-testid="expense-review"]');
+    assert.match(await page.locator('[data-testid="who-paid-label"]').innerText(), /Кто платил 1/);
+    await page.click('[data-testid="who-paid"] [data-id="m2"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="who-paid-label"]');
+      return el && /Кто платил 2/.test(el.textContent || '');
+    });
+    assert.equal(await page.locator('[data-testid="who-paid"] .people-cell.is-on').count(), 2);
+    await page.click('[data-testid="who-paid"] [data-id="m3"]');
+    await page.click('[data-testid="who-paid"] [data-id="m4"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="who-paid-label"]');
+      return el && /Кто платил 4/.test(el.textContent || '');
+    });
+    assert.equal(await page.locator('[data-testid="who-paid"] .people-cell.is-on').count(), 4);
+    await page.click('[data-testid="who-participated"] [data-id="m2"]');
+    await page.click('[data-testid="who-participated"] [data-id="m3"]');
+    await page.click('[data-testid="who-participated"] [data-id="m4"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="who-for-label"]');
+      return el && /За кого 1/.test(el.textContent || '');
+    });
+    await page.click('[data-action="sheet-for-all"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="who-for-label"]');
+      return el && /За кого 4/.test(el.textContent || '');
+    });
+    await page.locator('[data-testid="who-paid"]').evaluate((el) => el.scrollIntoView({ block: 'end' }));
     await shot(page, 'mobile-390-expense-who-paid.png');
     await page.click('[data-action="sheet-account"][data-id="shared"]');
     await page.click('[data-action="sheet-split-mode"][data-id="custom"]');
