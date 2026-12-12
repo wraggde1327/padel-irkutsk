@@ -24,6 +24,7 @@ export function emptyUi() {
     expensesOpen: true,
     membersOpen: false,
     displayCurrency: null,
+    ccyMenu: null,
     confirmDeleteId: null,
     importAsk: null,
     backupOpen: false,
@@ -233,6 +234,7 @@ export function saveState(state, storage = globalThis.localStorage) {
     copy.ui.backupOpen = false;
     copy.ui.ratesOpen = false;
     copy.ui.sheet = null;
+    copy.ui.ccyMenu = null;
     copy.ui.historyOpenId = null;
     copy.ui.confirmDeleteId = null;
     copy.ui.ratesStatus = '';

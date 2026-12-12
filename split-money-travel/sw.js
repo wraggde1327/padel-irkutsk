@@ -1,5 +1,5 @@
 /* Версия кэша = cache-bust. При релизе подними вместе с ?v= в index.html. */
-const VERSION = '1.0.3';
+const VERSION = '1.0.4';
 const CACHE = `split-money-travel-v${VERSION}`;
 const ASSETS = [
   './',
@@ -12,6 +12,7 @@ const ASSETS = [
   './js/calc.js',
   './js/currency.js',
   './js/format.js',
+  './js/icons.js',
   './js/i18n.js',
   './js/money.js',
   './js/render.js',

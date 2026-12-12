@@ -700,6 +700,12 @@ function onClick(event) {
     paint();
     return;
   }
+  if (action === 'toggle-ccy-menu') {
+    const id = btn.dataset.menu || 'display';
+    store.ui.ccyMenu = store.ui.ccyMenu === id ? null : id;
+    paint();
+    return;
+  }
   if (action === 'set-spread') {
     if (store.ui.sheet?.type === 'settings') {
       store.ui.sheet.fxSpreadPercent = Number(btn.dataset.id) || 0;
@@ -762,6 +768,7 @@ function onClick(event) {
   if (action === 'sheet-currency') {
     sheetAmountFromDom();
     store.ui.sheet.currency = btn.dataset.code;
+    store.ui.ccyMenu = null;
     paint();
     return;
   }
@@ -904,6 +911,7 @@ function onClick(event) {
   }
   if (action === 'set-display') {
     store.ui.displayCurrency = btn.dataset.code;
+    store.ui.ccyMenu = null;
     paint();
     return;
   }

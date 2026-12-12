@@ -13,6 +13,7 @@
   --ok-bg: #dcfce7;
   --bad: #b91c1c;
   --danger: #dc2626;
+  --orange: #ea580c;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.04);
   --radius: 16px;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -64,6 +65,7 @@ html.is-standalone {
     --ok-bg: #14532d;
     --bad: #fca5a5;
     --danger: #f87171;
+    --orange: #fb923c;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
     --bar: rgba(28, 28, 30, 0.94);
     --tab-off: #8e8e93;
@@ -481,7 +483,7 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   cursor: pointer;
   transition: padding-right 0.2s ease;
 }
-.op-emoji {
+.op-ico {
   width: 32px;
   height: 32px;
   border-radius: 10px;
@@ -490,8 +492,66 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  font-size: 16px;
+  color: var(--fg);
 }
+.op-ico .ico { display: block; }
+.cat-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.spent-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ccy-menu { position: relative; flex-shrink: 0; z-index: 6; }
+.ccy-menu-btn {
+  min-height: 36px;
+  min-width: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--bg);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 750;
+  font-size: 16px;
+  cursor: pointer;
+}
+.ccy-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 40;
+  min-width: 230px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ccy-menu-item {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  display: grid;
+  grid-template-columns: 22px auto 1fr;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+}
+.ccy-menu-item.is-on { background: var(--bg); }
+.ccy-sym { font-weight: 750; }
 .op-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .op-text strong {
   font-size: 14px;
@@ -516,28 +576,27 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   opacity: 0;
   overflow: hidden;
   border: 0;
-  margin: 8px 8px 8px 0;
+  margin: 4px 4px 4px 0;
   padding: 0;
-  border-radius: 8px;
-  background: var(--primary);
-  color: var(--primary-fg);
-  font-size: 11px;
-  font-weight: 650;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--orange);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
   cursor: pointer;
-  transition: width 0.2s ease, opacity 0.2s ease, min-width 0.2s ease;
+  transform: translateX(10px);
+  transition: width 0.24s ease, min-width 0.24s ease, opacity 0.2s ease, margin-left 0.24s ease, transform 0.24s ease;
 }
 .op-row.is-open .op-edit {
-  width: 72px;
-  min-width: 72px;
-  min-height: 36px;
+  width: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: 8px;
   opacity: 1;
-  padding: 0 6px;
+  transform: translateX(0);
 }
-.op-row.is-open .op-main { padding-right: 4px; }
+.op-row.is-open .op-main { padding-right: 2px; }
 
 .avatar {
   width: 28px;
@@ -813,7 +872,8 @@ button.tiny-pair.money-tap { min-height: 36px; }
   font-weight: 600;
   cursor: pointer;
 }
-.cat span { font-size: 18px; line-height: 1; }
+.cat span { font-size: 11px; line-height: 1.2; }
+.cat .ico { display: block; }
 .cat.is-on { background: var(--primary); color: var(--primary-fg); border-color: var(--primary); }
 .toggle-pair {
   display: grid;
@@ -997,6 +1057,9 @@ html.is-sheet-open body {
 }
 .picker-sheet:not(:has(.sheet-scroll)) {
   overflow-y: auto;
+}
+.picker-sheet:has(.ccy-menu.is-open) {
+  overflow: visible;
 }
 
 .top-title { flex: 1; min-width: 0; }

@@ -1,4 +1,5 @@
 import { ACCOUNT, computeTrip, expensePayerIds, previewExpense } from './calc.js';
+import { icon, opIconName } from './icons.js';
 import { CATEGORIES, categoryById, ru, t } from './i18n.js';
 import {
   convertMinor,
@@ -41,55 +42,38 @@ export function esc(value) {
     .replace(/'/g, '&#39;');
 }
 
-function icon(name) {
-  const common = 'width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"';
-  if (name === 'home') {
-    return `<svg ${common}><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg>`;
-  }
-  if (name === 'card') {
-    return `<svg ${common}><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><path d="M7 15h4"/></svg>`;
-  }
-  if (name === 'bars') {
-    return `<svg ${common}><path d="M4 19V10"/><path d="M10 19V5"/><path d="M16 19v-7"/><path d="M20 19V8"/></svg>`;
-  }
-  if (name === 'back') {
-    return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg>`;
-  }
-  if (name === 'gear') {
-    return `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96c-.5-.4-1.04-.7-1.63-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.8a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.14.55-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.81 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.24.42.34.68.22l2.39-.96c.5.39 1.04.7 1.63.94l.36 2.54c.06.24.26.42.5.42h3.8c.24 0 .44-.18.5-.42l.36-2.54c.59-.24 1.14-.55 1.63-.94l2.39.96c.26.12.55.02.68-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>`;
-  }
-  if (name === 'plus') {
-    return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
-  }
-  if (name === 'close') {
-    return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
-  }
-  if (name === 'pen') {
-    return `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/></svg>`;
-  }
-  if (name === 'people') {
-    return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3"/><circle cx="16" cy="9" r="2.4"/><path d="M4 19c.5-3 2.6-5 5-5s4.5 2 5 5"/><path d="M14.5 14.2c1.9.3 3.6 1.8 4.1 4.8"/></svg>`;
-  }
-  if (name === 'check') {
-    return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5 10 17l9-10"/></svg>`;
-  }
-  if (name === 'check-sm') {
-    return `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5 10 17l9-10"/></svg>`;
-  }
-  if (name === 'down') {
-    return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
-  }
-  if (name === 'refresh') {
-    return `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.2-5.5"/><path d="M20 4v6h-6"/></svg>`;
-  }
-  return '';
+function currencyMenu({ selected, codes, action, open, menuId = 'display' }) {
+  const list = Array.isArray(codes) && codes.length ? codes : [selected].filter(Boolean);
+  return `<div class="ccy-menu${open ? ' is-open' : ''}" data-testid="ccy-menu">
+    <button class="ccy-menu-btn" type="button" data-action="toggle-ccy-menu" data-menu="${esc(menuId)}" aria-expanded="${open ? 'true' : 'false'}" aria-label="${esc(ru.pickCurrency)}">
+      <span>${esc(currencySymbol(selected))}</span>
+      ${icon('down', 14)}
+    </button>
+    ${
+      open
+        ? `<div class="ccy-menu-list" role="listbox">
+      ${list
+        .map((code) => {
+          const meta = CURRENCIES.find((item) => item.code === code);
+          const on = code === selected ? ' is-on' : '';
+          return `<button class="ccy-menu-item${on}" type="button" role="option" data-action="${esc(action)}" data-code="${esc(code)}">
+            <span class="ccy-sym">${esc(currencySymbol(code))}</span>
+            <span>${esc(code)}</span>
+            <span class="muted">${esc(meta?.name || '')}</span>
+          </button>`;
+        })
+        .join('')}
+    </div>`
+        : ''
+    }
+  </div>`;
 }
 
 function topBar({ eyebrow, title, back, extra }) {
   return `
     <header class="top">
       <div class="top-row">
-        ${back ? `<button class="icon-btn" type="button" data-action="${esc(back)}" aria-label="${esc(ru.back)}">${icon('back')}</button>` : '<span class="icon-btn is-ghost"></span>'}
+        ${back ? `<button class="icon-btn" type="button" data-action="${esc(back)}" aria-label="${esc(ru.back)}">${icon('back', 18)}</button>` : '<span class="icon-btn is-ghost"></span>'}
         <div class="top-title">
           ${eyebrow ? `<p class="eyebrow">${eyebrow}</p>` : ''}
           <h1>${title}</h1>
@@ -116,7 +100,7 @@ function tabsHtml(active) {
         .map(
           (item) => `
         <button class="tab${item.id === active ? ' is-on' : ''}" type="button" data-action="tab" data-tab="${item.id}">
-          ${icon(item.icon)}
+          ${icon(item.icon, 26)}
           <span>${esc(item.label)}</span>
         </button>`,
         )
@@ -124,23 +108,12 @@ function tabsHtml(active) {
     </nav>`;
 }
 
-function currencyChips(selected, codes, action) {
-  return `<div class="ccy-row">
-    ${codes
-      .map((code) => {
-        const on = code === selected ? ' is-on' : '';
-        return `<button class="ccy-chip${on}" type="button" data-action="${esc(action)}" data-code="${esc(code)}">${esc(currencySymbol(code))}</button>`;
-      })
-      .join('')}
-  </div>`;
-}
-
 function moneyPair({
   amountMinor,
   fromCode,
   trip,
   display,
-  clickable = true,
+  clickable = false,
   withSign = false,
   align = 'start',
   extraClass = '',
@@ -192,7 +165,7 @@ function potCard(trip, summary, display, { compact = false } = {}) {
           ${moneyPair({ amountMinor: pot.remaining, fromCode: pot.currency, trip, display, extraClass: 'sum-pair' })}
           ${caption ? `<p class="muted small">${esc(caption)}</p>` : ''}
         </div>
-        <button class="plus-btn" type="button" data-action="open-topup" aria-label="${esc(ru.topupTitle)}">${icon('plus')}</button>
+        <button class="plus-btn" type="button" data-action="open-topup" aria-label="${esc(ru.topupTitle)}">${icon('plus', 20)}</button>
       </div>
       ${compact ? '' : `
       <div class="stat-row">
@@ -218,7 +191,7 @@ function expensesCard(trip, summary, open, display) {
           ${moneyPair({ amountMinor: expenses.total, fromCode: expenses.currency, trip, display, extraClass: 'sum-pair' })}
         </div>
         <button class="icon-btn ghost" type="button" data-action="toggle-expenses" aria-expanded="${open ? 'true' : 'false'}" aria-label="${esc(ru.periodExpenses)}">
-          <span class="file-card-chevron${open ? ' is-open' : ''}">${icon('down')}</span>
+          <span class="file-card-chevron${open ? ' is-open' : ''}">${icon('down', 16)}</span>
         </button>
       </div>
       ${
@@ -261,12 +234,8 @@ function opTitle(trip, op) {
   return categoryById(op.category).label;
 }
 
-function opEmoji(op) {
-  if (op.type === 'expense') return categoryById(op.category).emoji;
-  if (op.type === 'topup') return '💰';
-  if (op.type === 'loan') return '🤝';
-  if (op.type === 'settlement') return '✅';
-  return '•';
+function opGlyph(op) {
+  return icon(opIconName(op), 18);
 }
 
 function opAmountClass(op) {
@@ -311,14 +280,14 @@ function historyHtml(trip, openId) {
               return `
               <div class="op-row${open ? ' is-open' : ''}" data-op-id="${esc(op.id)}">
                 <button class="op-main" type="button" data-action="toggle-op" data-id="${esc(op.id)}">
-                  <span class="op-emoji" aria-hidden="true">${opEmoji(op)}</span>
+                  <span class="op-ico" aria-hidden="true">${opGlyph(op)}</span>
                   <span class="op-text">
                     <strong>${esc(opTitle(trip, op))}</strong>
                     <span class="muted small">${esc(opSubtitle(trip, op))}</span>
                   </span>
                   <span class="op-amt ${opAmountClass(op)}">${esc(opAmountText(op))}</span>
                 </button>
-                <button class="op-edit" type="button" data-action="edit-op" data-id="${esc(op.id)}">${icon('pen')} ${esc(ru.edit)}</button>
+                <button class="op-edit" type="button" data-action="edit-op" data-id="${esc(op.id)}" aria-label="${esc(ru.edit)}">${icon('pen', 18)}</button>
               </div>`;
             })
             .join('')}
@@ -336,7 +305,7 @@ function tripHome(store, trip, summary, display) {
       eyebrow,
       title: esc(trip.name),
       back: 'go-home',
-      extra: `<button class="icon-btn" type="button" data-action="open-settings" aria-label="${esc(ru.settings)}">${icon('gear')}</button>`,
+      extra: `<button class="icon-btn" type="button" data-action="open-settings" aria-label="${esc(ru.settings)}">${icon('gear', 20)}</button>`,
     })}
     ${toastHtml(store.ui.toast)}
     <main id="main">
@@ -402,7 +371,7 @@ function accountsTab(store, trip, summary, display) {
       back: 'go-home',
       extra: `<div class="top-extra">
         <button class="linkish members-btn${membersOpen ? ' is-on' : ''}" type="button" data-action="toggle-members">${esc(ru.membersShort)} · ${trip.members.length}</button>
-        <button class="icon-btn" type="button" data-action="open-member" aria-label="${esc(ru.addMember)}">${icon('plus')}</button>
+        <button class="icon-btn" type="button" data-action="open-member" aria-label="${esc(ru.addMember)}">${icon('plus', 18)}</button>
       </div>`,
     })}
     ${toastHtml(store.ui.toast)}
@@ -411,7 +380,16 @@ function accountsTab(store, trip, summary, display) {
         <section class="card">
           <div class="section-head tight">
             <h2>${esc(ru.personalBalances)}</h2>
-            <button class="btn btn-ghost btn-tiny" type="button" data-action="open-loan">${esc(ru.takeLoan)}</button>
+            <div class="top-extra">
+              ${currencyMenu({
+                selected: display,
+                codes: displayCycle(trip.baseCurrency, trip.localCurrency, trip.cycleExtraCodes),
+                action: 'set-display',
+                open: store.ui.ccyMenu === 'display',
+                menuId: 'display',
+              })}
+              <button class="btn btn-ghost btn-tiny" type="button" data-action="open-loan">${esc(ru.takeLoan)}</button>
+            </div>
           </div>
           ${trip.members
             .map((m) => {
@@ -433,7 +411,7 @@ function accountsTab(store, trip, summary, display) {
                         fromCode: summary.base,
                         trip,
                         display,
-                        clickable: true,
+                        clickable: false,
                         extraClass: 'tiny-pair',
                       })}
                     </span>
@@ -503,18 +481,27 @@ function resultsTab(store, trip, summary, display) {
       eyebrow,
       title: esc(ru.tabResults),
       back: 'go-home',
-      extra: `<button class="icon-btn" type="button" data-action="open-backup" aria-label="${esc(ru.backupTitle)}">↓</button>`,
+      extra: `<button class="icon-btn" type="button" data-action="open-backup" aria-label="${esc(ru.backupTitle)}">${icon('download', 18)}</button>`,
     })}
     ${toastHtml(store.ui.toast)}
     <main id="main">
       <div class="stack">
         <section class="card">
-          <p class="card-kicker">${esc(ru.resultsSpent)}</p>
+          <div class="spent-head">
+            <p class="card-kicker">${esc(ru.resultsSpent)}</p>
+            ${currencyMenu({
+              selected: display,
+              codes: displayCycle(trip.baseCurrency, trip.localCurrency, trip.cycleExtraCodes),
+              action: 'set-display',
+              open: store.ui.ccyMenu === 'display',
+              menuId: 'display',
+            })}
+          </div>
           ${moneyPair({ amountMinor: summary.expenses.total, fromCode: summary.expenses.currency, trip, display, extraClass: 'sum-pair huge-pair' })}
-          <p class="muted small">${esc(t('resultsAvg', { amount: formatMoney(avg, display) }))} · ${esc(ru.tapToSwitch)}</p>
+          <p class="muted small">${esc(t('resultsAvg', { amount: formatMoney(avg, display) }))}</p>
           <p class="muted tiny">${esc([date && `Курс на ${date}`, caption].filter(Boolean).join(': '))}</p>
           <div class="rate-actions">
-            <button class="btn btn-ghost btn-tiny" type="button" data-action="refresh-rates">${icon('refresh')} ${esc(ru.refreshRates)}</button>
+            <button class="btn btn-ghost btn-tiny" type="button" data-action="refresh-rates">${icon('refresh', 14)} ${esc(ru.refreshRates)}</button>
             <button class="btn btn-ghost btn-tiny" type="button" data-action="open-rates">${esc(ru.editRates)}</button>
           </div>
           ${store.ui.ratesStatus ? `<p class="muted small">${esc(store.ui.ratesStatus)}</p>` : ''}
@@ -561,7 +548,7 @@ function homeScreen(store) {
     ${topBar({
       eyebrow: esc(ru.homeEyebrow),
       title: esc(ru.homeTitle),
-      extra: `<button class="icon-btn" type="button" data-action="open-backup" aria-label="${esc(ru.backupTitle)}">↓</button>`,
+      extra: `<button class="icon-btn" type="button" data-action="open-backup" aria-label="${esc(ru.backupTitle)}">${icon('download', 18)}</button>`,
     })}
     ${toastHtml(store.ui.toast)}
     <main id="main">
@@ -661,7 +648,7 @@ function createScreen(store) {
 
 function tick(on) {
   return on
-    ? `<span class="tick tick-on" aria-hidden="true">${icon('check-sm')}</span>`
+    ? `<span class="tick tick-on" aria-hidden="true">${icon('check', 12)}</span>`
     : `<span class="tick tick-off" aria-hidden="true"></span>`;
 }
 
@@ -677,14 +664,20 @@ function nameLine(trip, name, id) {
   return `<span class="name-line"><strong>${esc(name)}</strong>${meBadge(trip, id)}</span>`;
 }
 
-function amountField(sheet, trip, id = 'sheet-amount') {
+function amountField(sheet, trip, { id = 'sheet-amount', menuOpen = false } = {}) {
   const codes = quickCurrencyOrder(trip?.baseCurrency || 'RUB', trip?.localCurrency || 'THB');
   return `
     <div class="field amount-field">
       <span>${esc(ru.amount)}</span>
       <div class="amount-box" data-action="focus-amount">
         <input class="amount-input" id="${id}" inputmode="decimal" autocomplete="off" value="${esc(sheet.amountText || '')}" placeholder="0" />
-        ${currencyChips(sheet.currency, codes, 'sheet-currency')}
+        ${currencyMenu({
+          selected: sheet.currency,
+          codes,
+          action: 'sheet-currency',
+          open: menuOpen,
+          menuId: 'sheet',
+        })}
       </div>
     </div>`;
 }
@@ -750,7 +743,7 @@ function reviewBlock(trip, sheet) {
     </div>`;
 }
 
-function expenseSheet(trip, sheet) {
+function expenseSheet(trip, sheet, ccyMenu) {
   const editing = Boolean(sheet.editingId);
   const step = Number(sheet.step) || 1;
   const title = editing ? ru.editExpense : ru.newExpense;
@@ -787,16 +780,16 @@ function expenseSheet(trip, sheet) {
       <div class="sheet-head">
         <h2>${esc(title)}</h2>
         <span class="muted small">${esc(t('stepOf', { n: 1, m: 2 }))}</span>
-        <button class="icon-btn ghost" type="button" data-action="close-sheet" aria-label="${esc(ru.close)}">${icon('close')}</button>
+        <button class="icon-btn ghost" type="button" data-action="close-sheet" aria-label="${esc(ru.close)}">${icon('close', 16)}</button>
       </div>
-      ${amountField(sheet, trip)}
+      ${amountField(sheet, trip, { menuOpen: ccyMenu === 'sheet' })}
       <p class="hint tight">${esc(ru.amountHint)}</p>
       <p class="muted small" id="amount-hint"></p>
       <p class="field-label">${esc(ru.category)}</p>
       <div class="cat-grid">
         ${CATEGORIES.map((item) => {
           const on = item.id === sheet.category ? ' is-on' : '';
-          return `<button class="cat${on}" type="button" data-action="sheet-category" data-id="${item.id}"><span>${item.emoji}</span>${esc(item.label)}</button>`;
+          return `<button class="cat${on}" type="button" data-action="sheet-category" data-id="${item.id}">${icon(item.icon, 22)}<span>${esc(item.label)}</span></button>`;
         }).join('')}
       </div>
       <label class="field">
@@ -814,12 +807,12 @@ function expenseSheet(trip, sheet) {
     <div class="sheet-head">
       <h2>${esc(title)}</h2>
       <span class="muted small">${esc(t('stepOf', { n: 2, m: 2 }))}</span>
-      <button class="icon-btn ghost" type="button" data-action="close-sheet" aria-label="${esc(ru.close)}">${icon('close')}</button>
+      <button class="icon-btn ghost" type="button" data-action="close-sheet" aria-label="${esc(ru.close)}">${icon('close', 16)}</button>
     </div>
     <div class="sheet-scroll">
     <div class="summary-line-row">
       <div>
-        <p class="muted small">${esc(cat.emoji)} ${esc(cat.label)}${sheet.description ? ` · ${esc(sheet.description)}` : ''}</p>
+        <p class="muted small cat-line">${icon(cat.icon, 14)} ${esc(cat.label)}${sheet.description ? ` · ${esc(sheet.description)}` : ''}</p>
         <p class="sum">${esc(formatMoney(total, sheet.currency))}</p>
       </div>
       <button class="linkish" type="button" data-action="expense-back">${esc(ru.edit)}</button>
@@ -944,7 +937,7 @@ function expenseSheet(trip, sheet) {
     </div>
     ${sheet.error ? `<p class="error">${esc(sheet.error)}</p>` : ''}
     <div class="sheet-actions">
-      <button class="icon-btn" type="button" data-action="expense-back" aria-label="${esc(ru.back)}">${icon('back')}</button>
+      <button class="icon-btn" type="button" data-action="expense-back" aria-label="${esc(ru.back)}">${icon('back', 18)}</button>
       <button class="btn btn-primary" type="button" data-action="expense-save" ${ok ? '' : 'disabled'}>${esc(ru.confirm)}</button>
     </div>
     ${editing ? `<button class="btn btn-danger" type="button" data-action="sheet-delete">${esc(ru.deleteOp)}</button>` : ''}
@@ -952,16 +945,16 @@ function expenseSheet(trip, sheet) {
   `;
 }
 
-function simpleOpSheet(trip, sheet) {
+function simpleOpSheet(trip, sheet, ccyMenu) {
   const editing = Boolean(sheet.editingId);
   if (sheet.type === 'topup') {
     return `
       <div class="sheet-head">
         <h2>${esc(editing ? ru.editOp : ru.topupTitle)}</h2>
-        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close')}</button>
+        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close', 16)}</button>
       </div>
       <p class="muted">${esc(ru.topupHint)}</p>
-      ${amountField(sheet, trip)}
+      ${amountField(sheet, trip, { menuOpen: ccyMenu === 'sheet' })}
       <label class="field">
         <span>${esc(ru.description)}</span>
         <input class="input" id="sheet-desc" value="${esc(sheet.description || '')}" autocomplete="off" />
@@ -975,7 +968,7 @@ function simpleOpSheet(trip, sheet) {
     return `
       <div class="sheet-head">
         <h2>${esc(editing ? ru.editOp : ru.loanTitle)}</h2>
-        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close')}</button>
+        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close', 16)}</button>
       </div>
       <label class="field">
         <span>${esc(ru.loanWho)}</span>
@@ -985,7 +978,7 @@ function simpleOpSheet(trip, sheet) {
         <span>${esc(ru.loanFrom)}</span>
         <select class="input" id="loan-from">${trip.members.map((m) => `<option value="${esc(m.id)}" ${m.id === sheet.fromId ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select>
       </label>
-      ${amountField(sheet, trip)}
+      ${amountField(sheet, trip, { menuOpen: ccyMenu === 'sheet' })}
       <label class="field">
         <span>${esc(ru.description)}</span>
         <input class="input" id="sheet-desc" value="${esc(sheet.description || '')}" autocomplete="off" />
@@ -1001,12 +994,12 @@ function simpleOpSheet(trip, sheet) {
     return `
       <div class="sheet-head">
         <h2>${esc(ru.settleTitle)}</h2>
-        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close')}</button>
+        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close', 16)}</button>
       </div>
       <p class="muted">${esc(memberName(trip, sheet.fromId))} возвращает ${esc(memberName(trip, sheet.toId))}</p>
       <p class="sum">${esc(t('settleLeft'))} ${esc(left)}</p>
       <p class="muted small">${esc(t('approx', { amount: leftBase }))}</p>
-      ${amountField(sheet, trip)}
+      ${amountField(sheet, trip, { menuOpen: ccyMenu === 'sheet' })}
       <p class="muted small" id="settle-hint"></p>
       ${sheet.error ? `<p class="error">${esc(sheet.error)}</p>` : ''}
       <button class="btn btn-primary" type="button" data-action="settle-save">${esc(ru.settleSave)}</button>
@@ -1017,7 +1010,7 @@ function simpleOpSheet(trip, sheet) {
     return `
       <div class="sheet-head">
         <h2>${esc(sheet.memberId ? ru.edit : ru.addMember)}</h2>
-        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close')}</button>
+        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close', 16)}</button>
       </div>
       <label class="field">
         <span>${esc(ru.memberName)}</span>
@@ -1041,7 +1034,7 @@ function simpleOpSheet(trip, sheet) {
     return `
       <div class="sheet-head">
         <h2>${esc(ru.linkTitle)}</h2>
-        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close')}</button>
+        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close', 16)}</button>
       </div>
       <p class="muted">${esc(ru.linkHint)}</p>
       <div class="seg">
@@ -1074,7 +1067,7 @@ function simpleOpSheet(trip, sheet) {
     return `
       <div class="sheet-head">
         <h2>${esc(ru.tripSettings)}</h2>
-        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close')}</button>
+        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close', 16)}</button>
       </div>
       <div class="sheet-scroll">
       <label class="field"><span>${esc(ru.tripName)}</span><input class="input" id="set-name" value="${esc(trip.name)}" /></label>
@@ -1116,7 +1109,7 @@ function simpleOpSheet(trip, sheet) {
     return `
       <div class="sheet-head">
         <h2>${esc(sheet.title || ru.remove)}</h2>
-        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close')}</button>
+        <button class="icon-btn ghost" type="button" data-action="close-sheet">${icon('close', 16)}</button>
       </div>
       <p>${esc(sheet.message || '')}</p>
       <button class="btn btn-danger" type="button" data-action="${esc(sheet.okAction || 'close-sheet')}" data-id="${esc(sheet.okId || '')}">${esc(sheet.okLabel || ru.remove)}</button>
@@ -1131,7 +1124,7 @@ function backupSheet(store) {
   return `
     <div class="sheet-head">
       <h2>${esc(ru.backupTitle)}</h2>
-      <button class="icon-btn ghost" type="button" data-action="close-backup">${icon('close')}</button>
+      <button class="icon-btn ghost" type="button" data-action="close-backup">${icon('close', 16)}</button>
     </div>
     <p class="muted">${esc(ru.backupHint)}</p>
     ${
@@ -1153,7 +1146,7 @@ function ratesSheet(trip) {
   return `
     <div class="sheet-head">
       <h2>${esc(ru.ratesTitle)}</h2>
-      <button class="icon-btn ghost" type="button" data-action="close-rates">${icon('close')}</button>
+      <button class="icon-btn ghost" type="button" data-action="close-rates">${icon('close', 16)}</button>
     </div>
     <p class="muted">${esc(ru.ratesHint)}</p>
     ${codes
@@ -1191,7 +1184,10 @@ export function renderApp(root, store) {
   if (store.ui.backupOpen) extra += overlay(backupSheet(store));
   if (store.ui.ratesOpen && trip) extra += overlay(ratesSheet(trip));
   if (store.ui.sheet && trip) {
-    const inner = store.ui.sheet.type === 'expense' ? expenseSheet(trip, store.ui.sheet) : simpleOpSheet(trip, store.ui.sheet);
+    const inner =
+      store.ui.sheet.type === 'expense'
+        ? expenseSheet(trip, store.ui.sheet, store.ui.ccyMenu)
+        : simpleOpSheet(trip, store.ui.sheet, store.ui.ccyMenu);
     extra += overlay(inner, 'is-form-sheet');
   } else if (store.ui.sheet && store.ui.sheet.type === 'confirm') {
     extra += overlay(simpleOpSheet({ members: [] }, store.ui.sheet));

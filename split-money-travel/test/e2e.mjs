@@ -271,6 +271,8 @@ async function main() {
     await page.click('[data-action="open-topup"]');
     await page.waitForSelector('#sheet-amount');
     await page.fill('#sheet-amount', '80000');
+    await page.click('[data-action="toggle-ccy-menu"]');
+    await page.waitForSelector('[data-action="sheet-currency"][data-code="RUB"]');
     await page.click('[data-action="sheet-currency"][data-code="RUB"]');
     await page.click('[data-action="topup-save"]');
     await page.waitForSelector('[data-testid="pot-card"]');
@@ -350,15 +352,15 @@ async function main() {
     assert.ok(await page.locator('.pair-note, .badge').count());
     await shot(page, 'mobile-390-accounts.png');
 
-    await page.click('[data-tab="home"]');
-    await page.waitForSelector('[data-testid="money-pair"]');
-    const before = await page.locator('[data-testid="pot-card"] [data-testid="money-pair"] .money-main').innerText();
-    await page.click('[data-testid="pot-card"] [data-testid="money-pair"]');
-    await page.waitForFunction((prev) => {
-      const el = document.querySelector('[data-testid="pot-card"] [data-testid="money-pair"] .money-main');
-      return el && el.textContent && el.textContent !== prev;
-    }, before);
     await page.click('[data-tab="results"]');
+    await page.waitForSelector('[data-testid="ccy-menu"]');
+    await page.click('[data-testid="ccy-menu"] [data-action="toggle-ccy-menu"]');
+    await page.waitForSelector('[data-action="set-display"][data-code="THB"]');
+    await page.click('[data-action="set-display"][data-code="THB"]');
+    await page.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="money-pair"] .money-main');
+      return el && /฿/.test(el.textContent || '');
+    });
     await page.waitForSelector('[data-action="open-settle"]');
     await page.click('[data-action="open-settle"]');
     await page.waitForSelector('#sheet-amount');

@@ -128,8 +128,9 @@ export const ru = {
   ratesUpdated: 'Курсы обновлены.',
   ratesOffline: 'Нет сети — показан сохранённый курс.',
   tapToSwitch: 'Нажмите сумму — следующая валюта',
-  cycleTitle: 'Валюты по нажатию',
-  cycleHint: 'В итогах и счетах сумма переключается по кругу. Короче цикл — быстрее.',
+  pickCurrency: 'Валюта',
+  cycleTitle: 'Валюты в списке',
+  cycleHint: 'В итогах и счетах справа кнопка — выбрать валюту. Короче список — быстрее.',
   cycleLocked: 'Всегда: наша, поездка, доллар',
   cycleExtra: 'Ещё в цикле',
   spreadTitle: 'Запас на обмен',
@@ -203,14 +204,14 @@ export function t(key, vars = {}) {
 }
 
 export const CATEGORIES = [
-  { id: 'food', emoji: '🍜', label: ru.cat_food },
-  { id: 'housing', emoji: '🏨', label: ru.cat_housing },
-  { id: 'transport', emoji: '🚌', label: ru.cat_transport },
-  { id: 'taxi', emoji: '🚕', label: ru.cat_taxi },
-  { id: 'tickets', emoji: '🎫', label: ru.cat_tickets },
-  { id: 'fun', emoji: '🌴', label: ru.cat_fun },
-  { id: 'groceries', emoji: '🛒', label: ru.cat_groceries },
-  { id: 'other', emoji: '⋯', label: ru.cat_other },
+  { id: 'food', icon: 'utensils', label: ru.cat_food },
+  { id: 'housing', icon: 'building', label: ru.cat_housing },
+  { id: 'transport', icon: 'bus', label: ru.cat_transport },
+  { id: 'taxi', icon: 'car', label: ru.cat_taxi },
+  { id: 'tickets', icon: 'ticket', label: ru.cat_tickets },
+  { id: 'fun', icon: 'palmtree', label: ru.cat_fun },
+  { id: 'groceries', icon: 'cart', label: ru.cat_groceries },
+  { id: 'other', icon: 'dots', label: ru.cat_other },
 ];
 
 export function categoryById(id) {
