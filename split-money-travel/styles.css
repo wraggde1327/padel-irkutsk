@@ -224,15 +224,16 @@ h2 { margin: 0 0 10px; font-size: 16px; font-weight: 650; }
   min-width: 0;
 }
 .rate-ico {
-  width: 28px;
-  height: 28px;
-  min-width: 28px;
-  min-height: 28px;
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
   color: var(--muted);
+  opacity: 0.65;
 }
-.rate-ico .ico { width: 14px; height: 14px; }
+.rate-ico .ico { width: 12px; height: 12px; }
 .rate-text {
-  margin: 0 0 0 4px;
+  margin: 0 4px 0 0;
   flex: 1;
   min-width: 0;
   line-height: 1.3;

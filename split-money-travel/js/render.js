@@ -178,9 +178,9 @@ function potCard(trip, summary, display, { compact = false, ratesStatus = '' } =
             layout: 'slash',
           })}
           <div class="rate-line">
-            <button class="icon-btn rate-ico" type="button" data-action="refresh-rates" aria-label="${esc(ru.refreshRates)}">${icon('refresh', 14)}</button>
-            <button class="icon-btn rate-ico" type="button" data-action="open-rates" aria-label="${esc(ru.editRates)}">${icon('pen', 14)}</button>
             ${caption ? `<p class="muted small rate-text">${esc(caption)}</p>` : ''}
+            <button class="icon-btn rate-ico" type="button" data-action="refresh-rates" aria-label="${esc(ru.refreshRates)}">${icon('refresh', 12)}</button>
+            <button class="icon-btn rate-ico" type="button" data-action="open-rates" aria-label="${esc(ru.editRates)}">${icon('pen', 12)}</button>
           </div>
           ${ratesStatus ? `<p class="muted small">${esc(ratesStatus)}</p>` : ''}
         </div>
