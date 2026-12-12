@@ -547,38 +547,42 @@ function accountsTab(store, trip, summary, display) {
   `;
 }
 
+function resultsAmount(trip, display, fromCode, amountMinor) {
+  return moneyPair({
+    amountMinor,
+    fromCode,
+    trip,
+    display,
+    extraClass: 'tiny-pair',
+    layout: 'slash',
+    align: 'end',
+  });
+}
+
 function resultsTab(store, trip, summary, display) {
   const view = spendForViewer(trip, summary.expenses);
+  const fromCode = summary.expenses.currency;
+  const catsMine = store.ui.resultsCatsMine === true;
   const eyebrow = `${esc(trip.name)} · ${esc(formatDateRange(trip.startDate, trip.endDate))}`;
-  const groupTitle = view.linkedIds.length ? ru.resultsMineLinkedTitle : ru.resultsMineTitle;
-  const linkedLines = view.linked
-    .map((row) => {
-      const name = memberName(trip, row.id);
-      return `<p class="results-sub" data-testid="results-linked">${esc(name)}
-        ${moneyPair({
-          amountMinor: row.amountMinor,
-          fromCode: summary.expenses.currency,
-          trip,
-          display,
-          extraClass: 'tiny-pair',
-          layout: 'slash',
-        })}
-      </p>`;
-    })
-    .join('');
-  const mineLine =
-    view.meId
-      ? `<p class="results-sub" data-testid="results-mine">${esc(ru.resultsMine)}
-        ${moneyPair({
-          amountMinor: view.mine,
-          fromCode: summary.expenses.currency,
-          trip,
-          display,
-          extraClass: 'tiny-pair',
-          layout: 'slash',
-        })}
-      </p>`
-      : '';
+  const mineBlock = view.meId
+    ? `<p class="results-row is-lead" data-testid="results-group">
+            <span>${esc(ru.resultsMineTitle)}</span>
+            ${resultsAmount(trip, display, fromCode, view.combined)}
+          </p>
+          <p class="results-sub" data-testid="results-mine">${esc(ru.resultsMine)}
+            ${resultsAmount(trip, display, fromCode, view.mine)}
+          </p>
+          ${
+            view.linkedIds.length
+              ? `<p class="results-sub" data-testid="results-linked">${esc(ru.resultsLinked)}
+            ${resultsAmount(trip, display, fromCode, view.linkedSum)}
+          </p>`
+              : ''
+          }
+          <p class="results-sub" data-testid="results-from-pot">${esc(ru.resultsFromPot)}
+            ${resultsAmount(trip, display, fromCode, view.fromPot)}
+          </p>`
+    : '';
   return `
     ${topBar({
       eyebrow,
@@ -601,44 +605,21 @@ function resultsTab(store, trip, summary, display) {
         <section class="card">
           <p class="results-row is-lead" data-testid="results-trip">
             <span>${esc(ru.resultsTrip)}</span>
-            ${moneyPair({
-              amountMinor: summary.expenses.total,
-              fromCode: summary.expenses.currency,
-              trip,
-              display,
-              extraClass: 'tiny-pair',
-              layout: 'slash',
-              align: 'end',
-            })}
+            ${resultsAmount(trip, display, fromCode, summary.expenses.total)}
           </p>
-          ${
-            view.meId
-              ? `<p class="results-row is-lead" data-testid="results-group">
-            <span>${esc(groupTitle)}</span>
-            ${moneyPair({
-              amountMinor: view.combined,
-              fromCode: summary.expenses.currency,
-              trip,
-              display,
-              extraClass: 'tiny-pair',
-              layout: 'slash',
-              align: 'end',
-            })}
-          </p>
-          ${mineLine}
-          ${linkedLines}`
-              : ''
-          }
+          ${mineBlock}
           <p class="muted small results-avg">${esc(t('resultsAvg', { amount: formatMoney(view.perPerson, display) }))}</p>
         </section>
-        ${categorySpendCard(trip, view.byCategory || {}, summary.expenses.currency, display)}
+        ${categorySpendCard(trip, summary.expenses, view, display, catsMine)}
       </div>
     </main>
     ${tabsHtml('results')}
   `;
 }
 
-function categorySpendCard(trip, byCategory, fromCode, display) {
+function categorySpendCard(trip, expenses, view, display, mineOnly) {
+  const fromCode = expenses.currency;
+  const byCategory = mineOnly ? view.byCategoryMine || {} : expenses.byCategory || {};
   const rows = CATEGORIES.map((item) => ({
     ...item,
     amount: byCategory[item.id] || 0,
@@ -650,13 +631,17 @@ function categorySpendCard(trip, byCategory, fromCode, display) {
     )
     .filter((row) => row.amount > 0)
     .sort((a, b) => b.amount - a.amount);
-  if (!rows.length) return '';
   return `
         <section class="card" data-testid="results-cats">
-          <h2>${esc(ru.resultsByCategory)}</h2>
-          ${rows
-            .map(
-              (row) => `
+          <div class="section-head tight">
+            <h2>${esc(ru.resultsByCategory)}</h2>
+            <button class="linkish members-btn${mineOnly ? ' is-on' : ''}" type="button" data-action="toggle-cats-mine" data-testid="cats-mine-toggle">${esc(ru.resultsCatsMine)}</button>
+          </div>
+          ${
+            rows.length
+              ? rows
+                  .map(
+                    (row) => `
             <div class="cat-spend-row">
               <span class="cat-spend-ico" aria-hidden="true">${icon(row.icon, 20)}</span>
               <span class="grow">${esc(row.label)}</span>
@@ -669,8 +654,10 @@ function categorySpendCard(trip, byCategory, fromCode, display) {
                 extraClass: 'tiny-pair',
               })}
             </div>`,
-            )
-            .join('')}
+                  )
+                  .join('')
+              : `<p class="muted small">${esc(ru.resultsCatsEmpty)}</p>`
+          }
         </section>`;
 }
 

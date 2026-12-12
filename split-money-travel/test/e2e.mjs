@@ -472,11 +472,14 @@ async function main() {
     await page.waitForSelector('[data-testid="results-mine"]');
     await page.waitForSelector('[data-testid="results-linked"]');
     await page.waitForSelector('[data-testid="results-cats"]');
-    assert.match(await page.locator('[data-testid="results-trip"]').innerText(), /Вся поездка/);
+    assert.match(await page.locator('[data-testid="results-trip"]').innerText(), /все участник/);
     assert.match(await page.locator('[data-testid="results-group"]').innerText(), /Мои траты/);
+    assert.match(await page.locator('[data-testid="results-linked"]').innerText(), /Связанные/);
+    assert.match(await page.locator('[data-testid="results-from-pot"]').innerText(), /Из кассы/);
     assert.equal(await page.locator('.rate-actions').count(), 0);
     assert.equal(await page.locator('[data-action="refresh-rates"]').count(), 0);
     assert.ok(await page.locator('.cat-spend-row').count());
+    assert.ok(await page.locator('.cat-spend-row:has-text("Развлечения")').count());
     assert.equal(await page.locator('.debt-names').count(), 0);
     await page.click('[data-testid="ccy-menu"] [data-action="cycle-or-pick-ccy"]');
     await page.waitForFunction(() => {
@@ -484,6 +487,12 @@ async function main() {
       return el && /฿/.test(el.textContent || '');
     });
     await shot(page, 'mobile-390-results.png');
+    await page.click('[data-testid="cats-mine-toggle"]');
+    await page.waitForFunction(() => {
+      const rows = [...document.querySelectorAll('.cat-spend-row')];
+      return rows.length && !rows.some((el) => /Развлечения/.test(el.textContent || ''));
+    });
+    assert.ok(await page.locator('.cat-spend-row:has-text("Жильё")').count());
 
     await page.click('[data-tab="home"]');
     await page.click('text=Ужин на пляже');

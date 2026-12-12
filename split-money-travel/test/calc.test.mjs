@@ -742,4 +742,8 @@ test('итоги по категориям: сумма мои+связанные
   assert.equal(view.byCategory.food, 4000);
   assert.equal(view.byCategory.taxi, 4000);
   assert.equal(view.byCategory.housing, undefined);
+  assert.equal(view.byCategoryMine.food, 2000);
+  assert.equal(view.byCategoryMine.taxi, 4000);
+  assert.equal(view.fromPot, 4000);
+  assert.equal(view.linkedSum, 2000);
 });

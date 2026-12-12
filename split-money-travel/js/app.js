@@ -875,6 +875,11 @@ function onClick(event) {
     paint();
     return;
   }
+  if (action === 'toggle-cats-mine') {
+    store.ui.resultsCatsMine = store.ui.resultsCatsMine !== true;
+    paint();
+    return;
+  }
   if (action === 'cycle-display') {
     const t0 = trip();
     if (!t0) return;
