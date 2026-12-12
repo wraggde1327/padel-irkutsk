@@ -1,0 +1,356 @@
+import assert from 'node:assert/strict';
+import { createReadStream, mkdirSync, statSync, copyFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { execSync } from 'node:child_process';
+import { dirname, extname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const appRoot = join(here, '..');
+const screenshotDir = join(appRoot, 'screenshots');
+const artifactsDir = '/opt/cursor/artifacts';
+const STORAGE_KEY = 'split-money-travel-v1';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.png': 'image/png',
+  '.json': 'application/json; charset=utf-8',
+};
+
+function demoStore() {
+  const members = [
+    { id: 'm1', name: 'Никита' },
+    { id: 'm2', name: 'Оля' },
+    { id: 'm3', name: 'Саша' },
+    { id: 'm4', name: 'Маша' },
+  ];
+  const even = (total, currency = 'THB') =>
+    members.map((m, i) => ({
+      memberId: m.id,
+      amountMinor: Math.trunc(total / 4) + (i < total % 4 ? 1 : 0),
+    }));
+  return {
+    version: 1,
+    nextTripNum: 2,
+    trips: [
+      {
+        id: 'trip1',
+        name: 'Пхукет 2026',
+        startDate: '2026-12-10',
+        endDate: '2026-12-18',
+        baseCurrency: 'RUB',
+        localCurrency: 'THB',
+        members,
+        links: [{ id: 'l1', kind: 'couple', memberIds: ['m1', 'm2'] }],
+        nextMemberNum: 5,
+        nextOpNum: 7,
+        nextLinkNum: 2,
+        createdAt: '2026-12-10T08:00:00Z',
+        updatedAt: '2026-12-12T12:00:00Z',
+        rates: {
+          perRub: {
+            RUB: 1,
+            THB: 2.6,
+            USD: 78.5,
+            EUR: 85,
+            TRY: 2.3,
+            AED: 21.4,
+            CNY: 11,
+            VND: 0.0031,
+            GBP: 100,
+            JPY: 0.52,
+            KZT: 0.16,
+            GEL: 28,
+          },
+          fetchedAt: '2026-12-12T00:00:00Z',
+          source: 'manual',
+          manual: true,
+        },
+        operations: [
+          {
+            id: 'op1',
+            type: 'topup',
+            amountMinor: 8_000_000,
+            currency: 'RUB',
+            description: 'Скинулись в кассу',
+            contributorIds: ['m1', 'm2', 'm3', 'm4'],
+            createdAt: '2026-12-10T08:00:00Z',
+            splits: [],
+            account: 'shared',
+            category: 'other',
+          },
+          {
+            id: 'op2',
+            type: 'expense',
+            amountMinor: 1_902_000,
+            currency: 'RUB',
+            account: 'shared',
+            category: 'housing',
+            description: 'Жильё',
+            splits: even(1_902_000).map((row) => ({ ...row })),
+            createdAt: '2026-12-11T09:00:00Z',
+          },
+          {
+            id: 'op3',
+            type: 'expense',
+            amountMinor: 480000,
+            currency: 'THB',
+            account: 'shared',
+            category: 'food',
+            description: 'Ужин на пляже',
+            splits: even(480000),
+            createdAt: '2026-12-12T12:00:00Z',
+          },
+          {
+            id: 'op4',
+            type: 'expense',
+            amountMinor: 65000,
+            currency: 'THB',
+            account: 'personal',
+            payerId: 'm1',
+            category: 'taxi',
+            description: 'Такси до Каты',
+            splits: [{ memberId: 'm1', amountMinor: 65000 }],
+            createdAt: '2026-12-12T13:10:00Z',
+          },
+          {
+            id: 'op5',
+            type: 'loan',
+            amountMinor: 200000,
+            currency: 'THB',
+            fromId: 'm2',
+            toId: 'm3',
+            description: 'Саша взял в долг у Оли',
+            createdAt: '2026-12-12T14:00:00Z',
+            splits: [],
+            account: 'shared',
+            category: 'other',
+          },
+          {
+            id: 'op6',
+            type: 'expense',
+            amountMinor: 1_200_000,
+            currency: 'THB',
+            account: 'personal',
+            payerId: 'm1',
+            category: 'fun',
+            description: 'Снорклинг',
+            splits: [
+              { memberId: 'm3', amountMinor: 600000 },
+              { memberId: 'm4', amountMinor: 600000 },
+            ],
+            createdAt: '2026-12-12T16:00:00Z',
+          },
+        ],
+      },
+    ],
+    ui: {
+      screen: 'trip',
+      activeId: 'trip1',
+      tab: 'home',
+      toast: '',
+      sheet: null,
+      historyOpenId: 'op3',
+      expensesOpen: true,
+      confirmDeleteId: null,
+      importAsk: null,
+      backupOpen: false,
+      ratesOpen: false,
+      createDraft: null,
+      ratesStatus: '',
+      displayCurrency: 'THB',
+    },
+  };
+}
+
+async function importPlaywright() {
+  try {
+    return await import('playwright');
+  } catch {
+    execSync('npx --yes playwright@1.65.1 --version', { stdio: 'inherit' });
+    const path = execSync(
+      'find /home/ubuntu/.npm/_npx /root/.npm/_npx -path "*/node_modules/playwright/index.mjs" 2>/dev/null | head -1',
+      { encoding: 'utf8' },
+    ).trim();
+    if (!path) throw new Error('playwright not found');
+    return import(pathToFileURL(path).href);
+  }
+}
+
+function startServer() {
+  const server = createServer((req, res) => {
+    const url = (req.url || '/').split('?')[0];
+    let rel = url === '/' ? '/index.html' : url;
+    if (rel.endsWith('/')) rel += 'index.html';
+    const file = join(appRoot, rel.replace(/^\/+/, ''));
+    if (!file.startsWith(appRoot)) {
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    try {
+      if (!statSync(file).isFile()) throw new Error('not file');
+      res.writeHead(200, { 'Content-Type': MIME[extname(file)] || 'application/octet-stream' });
+      createReadStream(file).pipe(res);
+    } catch {
+      res.writeHead(404);
+      res.end('not found');
+    }
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      resolve({ server, url: `http://127.0.0.1:${port}/` });
+    });
+  });
+}
+
+async function shot(page, name) {
+  const local = join(screenshotDir, name);
+  await page.screenshot({ path: local, fullPage: false });
+  try {
+    mkdirSync(artifactsDir, { recursive: true });
+    copyFileSync(local, join(artifactsDir, name));
+  } catch {
+    /* artifacts may be missing outside cloud */
+  }
+  return local;
+}
+
+async function seedDemo(page) {
+  await page.evaluate(
+    ({ key, store }) => {
+      localStorage.setItem(key, JSON.stringify(store));
+    },
+    { key: STORAGE_KEY, store: demoStore() },
+  );
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="pot-card"]');
+}
+
+async function main() {
+  mkdirSync(screenshotDir, { recursive: true });
+  mkdirSync(artifactsDir, { recursive: true });
+  const { chromium } = await importPlaywright();
+  const { server, url } = await startServer();
+  const browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    locale: 'ru-RU',
+  });
+  page.setDefaultTimeout(15000);
+
+  try {
+    await page.route(/open\.er-api|cbr-xml-daily|frankfurter/, (route) => route.abort());
+    await page.goto(url, { waitUntil: 'networkidle' });
+    await page.waitForSelector('#app');
+    await page.evaluate(() => window.splitMoneyTravel.reset());
+    await page.waitForSelector('[data-action="go-create"]');
+
+    await page.click('[data-action="go-create"]');
+    await page.waitForSelector('#draft-name');
+    await page.fill('#draft-name', 'Пхукет 2026');
+    await page.fill('#draft-start', '2026-12-10');
+    await page.fill('#draft-end', '2026-12-18');
+    for (const name of ['Никита', 'Оля', 'Саша', 'Маша']) {
+      await page.fill('#draft-member', name);
+      await page.click('[data-action="draft-add-member"]');
+    }
+    await page.click('[data-submit="create-trip"] .btn-primary, form.stack .btn-primary');
+    await page.waitForSelector('[data-testid="pot-card"]');
+    assert.match(await page.locator('h1').innerText(), /Пхукет 2026/);
+
+    await page.click('[data-action="open-topup"]');
+    await page.waitForSelector('#sheet-amount');
+    await page.fill('#sheet-amount', '80000');
+    await page.click('[data-action="sheet-currency"][data-code="RUB"]');
+    await page.click('[data-action="topup-save"]');
+    await page.waitForSelector('[data-testid="pot-card"]');
+    await page.waitForSelector('.toast', { state: 'detached', timeout: 4000 }).catch(() => {});
+    const potText = await page.locator('[data-testid="pot-card"]').innerText();
+    assert.match(potText, /80 000/);
+
+    await page.click('[data-action="open-expense"]');
+    await page.waitForSelector('#sheet-amount');
+    await page.fill('#sheet-amount', '4800');
+    await page.click('[data-action="sheet-category"][data-id="food"]');
+    await page.fill('#sheet-desc', 'Ужин на пляже');
+    await page.click('[data-action="expense-next"]');
+    await page.waitForSelector('[data-action="expense-save"]');
+    assert.equal(await page.locator('[data-action="expense-save"]').isDisabled(), false);
+    await page.fill('[data-action="sheet-split"][data-id="m1"]', '2000');
+    await page.waitForFunction(() => {
+      const btn = document.querySelector('[data-action="expense-save"]');
+      const diff = document.querySelector('[data-testid="split-diff"]');
+      return btn && btn.disabled && diff && /осталось|перебор/i.test(diff.textContent || '');
+    });
+    const warn = await page.locator('[data-testid="split-diff"]').innerText();
+    assert.match(warn, /осталось|перебор/i);
+    await shot(page, 'mobile-390-expense-split-mismatch.png');
+    await page.click('[data-action="sheet-equalize"]');
+    await page.waitForFunction(() => {
+      const btn = document.querySelector('[data-action="expense-save"]');
+      return btn && !btn.disabled;
+    });
+    await page.click('[data-action="expense-save"]');
+    await page.waitForSelector('.picker-sheet', { state: 'detached' });
+
+    await seedDemo(page);
+    await page.click('text=Ужин на пляже');
+    await page.waitForSelector('.op-row.is-open .op-edit');
+    const editBox = await page.locator('.op-row.is-open .op-edit').boundingBox();
+    assert.ok(editBox && editBox.height <= 48 && editBox.width <= 90, `edit btn too large ${JSON.stringify(editBox)}`);
+    const bar = await page.locator('.pot-bar-fill').evaluate((el) => el.style.width);
+    assert.ok(Number.parseFloat(bar) > 40, `green bar ${bar}`);
+    await shot(page, 'mobile-390-home-pot-edit.png');
+
+    await page.click('[data-action="open-expense"]');
+    await page.fill('#sheet-amount', '10000');
+    await page.click('[data-action="expense-next"]');
+    await page.fill('[data-action="sheet-split"][data-id="m1"]', '2000');
+    await page.waitForSelector('.total-box .is-warn');
+    await shot(page, 'mobile-390-expense-manual-split.png');
+    await page.click('[data-action="close-sheet"]');
+
+    await page.click('[data-tab="accounts"]');
+    await page.waitForSelector('.member-row');
+    assert.match(await page.locator('h1').innerText(), /Участники/);
+    assert.ok(await page.locator('.pair-note, .badge').count());
+    await shot(page, 'mobile-390-accounts.png');
+
+    await page.click('[data-tab="results"]');
+    await page.waitForSelector('[data-action="open-settle"]');
+    await page.click('[data-action="open-settle"]');
+    await page.waitForSelector('#sheet-amount');
+    assert.match(await page.locator('.picker-sheet h2').innerText(), /Рассчитаться/);
+    await shot(page, 'mobile-390-results-settle.png');
+    await page.fill('#sheet-amount', '500');
+    await page.click('[data-action="settle-save"]');
+    await page.waitForSelector('.picker-sheet', { state: 'detached' });
+
+    await page.click('[data-tab="home"]');
+    await page.click('text=Ужин на пляже');
+    await page.click('.op-row.is-open [data-action="edit-op"]');
+    await page.waitForSelector('[data-action="sheet-delete"]');
+    await page.click('[data-action="close-sheet"]');
+
+    const state = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+    assert.ok(state.trips[0].operations.some((op) => op.type === 'settlement'));
+
+    console.log('e2e ok');
+    console.log('screenshots', screenshotDir);
+    console.log('artifacts', artifactsDir);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
