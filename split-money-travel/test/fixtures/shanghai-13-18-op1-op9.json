@@ -1,0 +1,348 @@
+{
+  "app": "split-money-travel",
+  "version": 1,
+  "trips": [
+    {
+      "id": "trip2",
+      "name": "Шанхай 13-18",
+      "startDate": "2026-12-13",
+      "endDate": "2026-12-18",
+      "baseCurrency": "RUB",
+      "localCurrency": "CNY",
+      "fxSpreadPercent": 2,
+      "cycleExtraCodes": [],
+      "members": [
+        {
+          "id": "m1",
+          "name": "Никита"
+        },
+        {
+          "id": "m2",
+          "name": "Алена"
+        },
+        {
+          "id": "m3",
+          "name": "Саня"
+        },
+        {
+          "id": "m4",
+          "name": "Ирина"
+        }
+      ],
+      "meId": "m1",
+      "links": [],
+      "operations": [
+        {
+          "id": "op1",
+          "type": "expense",
+          "createdAt": "2026-12-12T11:02:51.919Z",
+          "amountMinor": 2360000,
+          "currency": "RUB",
+          "description": "Отель ",
+          "category": "housing",
+          "account": "personal",
+          "forSelf": false,
+          "payerId": "m1",
+          "payerIds": [
+            "m1"
+          ],
+          "splits": [
+            {
+              "memberId": "m3",
+              "amountMinor": 1180000
+            },
+            {
+              "memberId": "m4",
+              "amountMinor": 1180000
+            }
+          ],
+          "paidShares": [
+            {
+              "memberId": "m1",
+              "amountMinor": 2360000
+            },
+            {
+              "memberId": "m2",
+              "amountMinor": 0
+            },
+            {
+              "memberId": "m3",
+              "amountMinor": 0
+            },
+            {
+              "memberId": "m4",
+              "amountMinor": 0
+            }
+          ],
+          "coverShares": [],
+          "contributorIds": [],
+          "fromId": null,
+          "toId": null
+        },
+        {
+          "id": "op2",
+          "type": "expense",
+          "createdAt": "2026-12-12T11:03:46.258Z",
+          "amountMinor": 210000,
+          "currency": "RUB",
+          "description": "Трансфер",
+          "category": "taxi",
+          "account": "personal",
+          "forSelf": false,
+          "payerId": "m1",
+          "payerIds": [
+            "m1"
+          ],
+          "splits": [
+            {
+              "memberId": "m1",
+              "amountMinor": 105000
+            },
+            {
+              "memberId": "m3",
+              "amountMinor": 105000
+            }
+          ],
+          "paidShares": [
+            {
+              "memberId": "m1",
+              "amountMinor": 210000
+            },
+            {
+              "memberId": "m2",
+              "amountMinor": 0
+            },
+            {
+              "memberId": "m3",
+              "amountMinor": 0
+            },
+            {
+              "memberId": "m4",
+              "amountMinor": 0
+            }
+          ],
+          "coverShares": [],
+          "contributorIds": [],
+          "fromId": null,
+          "toId": null
+        },
+        {
+          "id": "op3",
+          "type": "expense",
+          "createdAt": "2026-12-12T12:21:46.354Z",
+          "amountMinor": 2260000,
+          "currency": "RUB",
+          "description": "Отель",
+          "category": "housing",
+          "account": "personal",
+          "forSelf": true,
+          "payerId": "m1",
+          "payerIds": [
+            "m1"
+          ],
+          "splits": [
+            {
+              "memberId": "m1",
+              "amountMinor": 2260000
+            }
+          ],
+          "paidShares": [
+            {
+              "memberId": "m1",
+              "amountMinor": 2260000
+            },
+            {
+              "memberId": "m2",
+              "amountMinor": 0
+            },
+            {
+              "memberId": "m3",
+              "amountMinor": 0
+            },
+            {
+              "memberId": "m4",
+              "amountMinor": 0
+            }
+          ],
+          "coverShares": [],
+          "contributorIds": [],
+          "fromId": null,
+          "toId": null
+        },
+        {
+          "id": "op4",
+          "type": "topup",
+          "createdAt": "2026-12-12T12:35:56.538Z",
+          "amountMinor": 1300000,
+          "currency": "RUB",
+          "description": "Внесли на али",
+          "category": "other",
+          "account": "shared",
+          "forSelf": false,
+          "payerId": null,
+          "payerIds": [],
+          "splits": [],
+          "paidShares": [],
+          "coverShares": [],
+          "contributorIds": [
+            "m1",
+            "m2",
+            "m3",
+            "m4"
+          ],
+          "fromId": null,
+          "toId": null
+        },
+        {
+          "id": "op6",
+          "type": "settlement",
+          "createdAt": "2026-12-13T01:23:37.744Z",
+          "amountMinor": 100000,
+          "currency": "CNY",
+          "description": "Саня → Никита",
+          "category": "other",
+          "account": "shared",
+          "forSelf": false,
+          "payerId": null,
+          "payerIds": [],
+          "splits": [],
+          "paidShares": [],
+          "coverShares": [],
+          "contributorIds": [],
+          "fromId": "m3",
+          "toId": "m1"
+        },
+        {
+          "id": "op7",
+          "type": "settlement",
+          "createdAt": "2026-12-13T01:23:53.478Z",
+          "amountMinor": 100000,
+          "currency": "CNY",
+          "description": "Ирина → Никита",
+          "category": "other",
+          "account": "shared",
+          "forSelf": false,
+          "payerId": null,
+          "payerIds": [],
+          "splits": [],
+          "paidShares": [],
+          "coverShares": [],
+          "contributorIds": [],
+          "fromId": "m4",
+          "toId": "m1"
+        },
+        {
+          "id": "op8",
+          "type": "expense",
+          "createdAt": "2026-12-13T03:30:14.138Z",
+          "amountMinor": 1450,
+          "currency": "CNY",
+          "description": "",
+          "category": "taxi",
+          "account": "shared",
+          "forSelf": false,
+          "payerId": null,
+          "payerIds": [],
+          "splits": [
+            {
+              "memberId": "m1",
+              "amountMinor": 363
+            },
+            {
+              "memberId": "m2",
+              "amountMinor": 363
+            },
+            {
+              "memberId": "m3",
+              "amountMinor": 362
+            },
+            {
+              "memberId": "m4",
+              "amountMinor": 362
+            }
+          ],
+          "paidShares": [],
+          "coverShares": [],
+          "contributorIds": [],
+          "fromId": null,
+          "toId": null
+        },
+        {
+          "id": "op9",
+          "type": "expense",
+          "createdAt": "2026-12-13T05:45:13.284Z",
+          "amountMinor": 9000,
+          "currency": "CNY",
+          "description": "Музей",
+          "category": "tickets",
+          "account": "personal",
+          "forSelf": false,
+          "payerId": "m1",
+          "payerIds": [
+            "m1"
+          ],
+          "splits": [
+            {
+              "memberId": "m1",
+              "amountMinor": 4500
+            },
+            {
+              "memberId": "m2",
+              "amountMinor": 4500
+            }
+          ],
+          "paidShares": [
+            {
+              "memberId": "m1",
+              "amountMinor": 9000
+            },
+            {
+              "memberId": "m2",
+              "amountMinor": 0
+            },
+            {
+              "memberId": "m3",
+              "amountMinor": 0
+            },
+            {
+              "memberId": "m4",
+              "amountMinor": 0
+            }
+          ],
+          "coverShares": [],
+          "contributorIds": [],
+          "fromId": null,
+          "toId": null
+        }
+      ],
+      "rates": {
+        "perRub": {
+          "RUB": 1,
+          "USD": 82.7937,
+          "EUR": 89.8726,
+          "THB": 2.43411,
+          "TRY": 1.6218299999999999,
+          "AED": 22.5442,
+          "CNY": 12.3578,
+          "VND": 0.0032229199999999998,
+          "GBP": 107.0688,
+          "JPY": 0.5126539999999999,
+          "KZT": 0.177505,
+          "GEL": 31.9914,
+          "AMD": 0.23049499999999998,
+          "UZS": 0.00681558,
+          "KRW": 0.0627415,
+          "CHF": 96.6651
+        },
+        "fetchedAt": "2026-12-13T02:24:45.957Z",
+        "source": "open.er-api.com + cbr-xml-daily.ru",
+        "manual": false
+      },
+      "nextMemberNum": 5,
+      "nextOpNum": 16,
+      "nextLinkNum": 1,
+      "createdAt": "2026-12-12T11:02:21.399Z",
+      "updatedAt": "2026-12-13T11:10:52.448Z"
+    }
+  ]
+}

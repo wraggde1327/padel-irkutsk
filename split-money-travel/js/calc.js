@@ -90,6 +90,23 @@ export function opAmountIn(op, toCurrency, rubPerUnit) {
   return convertMinor(op.amountMinor, op.currency, toCurrency, rubPerUnit);
 }
 
+/** Зафиксированная сумма возврата в валюте кассы; нет поля — живой курс. */
+export function hasFixedSettlementBase(op) {
+  return op?.fixedBaseMinor != null && Number.isFinite(Number(op.fixedBaseMinor));
+}
+
+export function settlementAmountIn(op, baseCurrency, rubPerUnit) {
+  const base = baseCurrency || 'RUB';
+  if (hasFixedSettlementBase(op)) return Math.round(Number(op.fixedBaseMinor));
+  return opAmountIn(op, base, rubPerUnit);
+}
+
+export function lockSettlementBaseMinor(amountMinor, currency, trip, rubPerUnit) {
+  const base = trip?.baseCurrency || 'RUB';
+  const view = viewRatesForTrip(trip, rubPerUnit || trip?.rates?.perRub);
+  return convertMinor(amountMinor, currency, base, view);
+}
+
 export function splitAmountIn(split, op, toCurrency, rubPerUnit) {
   return convertMinor(split.amountMinor, op.currency, toCurrency, rubPerUnit);
 }
@@ -221,7 +238,7 @@ export function computeDirectedTransfers(trip, rubPerUnit, baseCurrency) {
     } else if (op.type === OP.LOAN) {
       addOwed(owed, op.toId, op.fromId, opAmountIn(op, base, rubPerUnit));
     } else if (op.type === OP.SETTLEMENT) {
-      const amount = opAmountIn(op, base, rubPerUnit);
+      const amount = settlementAmountIn(op, base, rubPerUnit);
       const leftover = takeOwed(owed, op.fromId, op.toId, amount);
       if (leftover) addOwed(owed, op.toId, op.fromId, leftover);
     }
@@ -412,7 +429,7 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
       const amount = opAmountIn(op, base, rubPerUnit);
       addOwed(owed, op.toId, op.fromId, amount);
     } else if (op.type === OP.SETTLEMENT) {
-      const amount = opAmountIn(op, base, rubPerUnit);
+      const amount = settlementAmountIn(op, base, rubPerUnit);
       const leftover = takeOwed(owed, op.fromId, op.toId, amount);
       if (leftover) {
         add(balances, op.fromId, leftover);

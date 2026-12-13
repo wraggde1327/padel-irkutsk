@@ -78,3 +78,54 @@ test('loadState migrates empty and roundtrips a trip', () => {
   const payload = buildExportPayload(loaded.trips);
   assert.equal(payload.app, 'split-money-travel');
 });
+
+test('экспорт/импорт сохраняет fixedBaseMinor; старый JSON без поля открывается', () => {
+  const store = emptyStore();
+  const trip = newTrip(store, { name: 'Шанхай', baseCurrency: 'RUB', localCurrency: 'CNY' });
+  addMember(trip, 'Никита');
+  addMember(trip, 'Ирина');
+  addOperation(trip, {
+    type: OP.SETTLEMENT,
+    amountMinor: 100000,
+    currency: 'CNY',
+    fromId: trip.members[1].id,
+    toId: trip.members[0].id,
+    fixedBaseMinor: 1_180_000,
+  });
+  const payload = buildExportPayload(store.trips);
+  const json = JSON.stringify(payload);
+  assert.match(json, /"fixedBaseMinor":1180000/);
+  const incoming = parseImportJson(json);
+  const restored = emptyStore();
+  applyImport(restored, incoming, 'replace-all');
+  assert.equal(restored.trips[0].operations[0].fixedBaseMinor, 1_180_000);
+
+  const legacy = parseImportJson(
+    JSON.stringify({
+      app: 'split-money-travel',
+      version: 1,
+      trips: [
+        {
+          name: 'Старая',
+          members: [
+            { id: 'm1', name: 'Никита' },
+            { id: 'm2', name: 'Саня' },
+          ],
+          operations: [
+            {
+              id: 'op6',
+              type: 'settlement',
+              amountMinor: 100000,
+              currency: 'CNY',
+              fromId: 'm2',
+              toId: 'm1',
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  const oldStore = emptyStore();
+  applyImport(oldStore, legacy, 'add');
+  assert.equal(oldStore.trips[0].operations[0].fixedBaseMinor, null);
+});

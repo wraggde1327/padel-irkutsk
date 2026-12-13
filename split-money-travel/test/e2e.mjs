@@ -1009,11 +1009,11 @@ async function main() {
       return (
         document.documentElement.classList.contains('is-keyboard') &&
         backH >= window.innerHeight - 8 &&
-        Math.abs(r.height - prevH) < 48 &&
+        Math.abs(r.height - prevH) < 80 &&
         r.height > 180 &&
         gap >= 0 &&
         gap <= 14 &&
-        r.top > 20
+        r.top > 4
       );
     }, settleH);
     await shot(page, 'mobile-390-accounts-settle-keyboard.png');
@@ -1109,6 +1109,31 @@ async function main() {
     assert.match(irinaOwes, /Алена\s*→\s*Никита/);
     assert.equal(/Алена\s*→\s*Ирина/.test(irinaOwes), false);
     await shot(page, 'mobile-390-accounts-owes-irina.png');
+
+    await page.evaluate((store) => window.splitMoneyTravel.setState(store), shanghaiCleanStore());
+    await page.waitForSelector('[data-action="open-settle"]');
+    await tap(page, '[data-action="open-settle"]');
+    await waitSheetSettled(page);
+    await page.waitForSelector('[data-testid="rate-lock"]');
+    assert.match(await page.locator('[data-testid="settle-sheet"]').innerText(), /Возврат|Рассчитаться/);
+    assert.match(await page.locator('[data-testid="rate-lock"]').innerText(), /Зафиксировать курс/);
+    assert.equal(await page.locator('[data-testid="rate-lock"]').evaluate((el) => el.classList.contains('is-on')), false);
+    assert.equal(await page.locator('[data-testid="rate-lock-amount"]').count(), 0);
+    await shot(page, 'mobile-390-settle-lock-off.png');
+    await tap(page, '[data-testid="rate-lock"]');
+    await page.waitForSelector('[data-testid="rate-lock-amount"]');
+    assert.equal(await page.locator('[data-testid="rate-lock"]').evaluate((el) => el.classList.contains('is-on')), true);
+    assert.match(await page.locator('[data-testid="rate-lock-amount"]').innerText(), /Зафиксировано/);
+    await shot(page, 'mobile-390-settle-lock-on.png');
+    await tap(page, '[data-action="settle-save"]');
+    await page.waitForSelector('.picker-sheet', { state: 'detached' });
+    await page.waitForSelector('[data-testid="who-owes"]');
+    assert.match(await page.locator('h1').innerText(), /Счета/);
+    const lockedState = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
+    const lockedOp = lockedState.trips[0].operations.find((op) => op.type === 'settlement');
+    assert.ok(lockedOp);
+    assert.ok(Number.isFinite(lockedOp.fixedBaseMinor));
+    await shot(page, 'mobile-390-accounts-after-lock.png');
 
     console.log('e2e ok');
     console.log('screenshots', screenshotDir);

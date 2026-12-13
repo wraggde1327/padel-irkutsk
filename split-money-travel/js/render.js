@@ -1154,6 +1154,34 @@ function simpleOpSheet(trip, sheet, ccyMenu) {
       <p class="muted small">${esc(t('approx', { amount: leftBase }))}</p>
       ${amountField(sheet, trip, { menuOpen: ccyMenu === 'sheet' })}
       <p class="muted small" id="settle-hint"></p>
+      <button class="lock-rate${sheet.rateLocked ? ' is-on' : ''}" type="button" data-action="toggle-rate-lock" data-testid="rate-lock" title="${esc(ru.lockRateHint)}">
+        <span class="grow">
+          <strong>${esc(ru.lockRate)}</strong>
+          ${
+            sheet.rateLocked
+              ? `<span class="muted small" id="rate-lock-amount" data-testid="rate-lock-amount">${esc(
+                  t('lockRateFixed', {
+                    amount: formatMoney(
+                      !sheet.lockResnap &&
+                        sheet.fixedBaseMinor != null &&
+                        sheet.amountMinor === sheet.lockSourceAmount &&
+                        sheet.currency === sheet.lockSourceCurrency
+                        ? Math.round(Number(sheet.fixedBaseMinor))
+                        : convertMinor(
+                            sheet.amountMinor || 0,
+                            sheet.currency,
+                            trip.baseCurrency,
+                            viewRatesForTrip(trip, trip.rates?.perRub),
+                          ),
+                      trip.baseCurrency,
+                    ),
+                  }),
+                )}</span>`
+              : ''
+          }
+        </span>
+        ${tick(Boolean(sheet.rateLocked))}
+      </button>
       ${sheet.error ? `<p class="error">${esc(sheet.error)}</p>` : ''}
       <button class="btn btn-primary" type="button" data-action="settle-save">${esc(ru.settleSave)}</button>
       ${editing ? `<button class="btn btn-danger" type="button" data-action="sheet-delete">${esc(ru.deleteOp)}</button>` : ''}
