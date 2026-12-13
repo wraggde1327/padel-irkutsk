@@ -132,6 +132,103 @@ export function expenseCoverShares(op) {
   return shareRows(op?.coverShares);
 }
 
+/** Доли расхода в базовой валюте, с тем же drift, что у балансов. */
+function expenseSharesInBase(op, base, rubPerUnit) {
+  const total = opAmountIn(op, base, rubPerUnit);
+  const splitBase = (op.splits || []).map((row) => ({
+    memberId: row.memberId,
+    amountMinor: splitAmountIn(row, op, base, rubPerUnit),
+  }));
+  const consumedSum = splitsSum(splitBase);
+  const drift = total - consumedSum;
+  if (drift && splitBase.length) splitBase[0].amountMinor += drift;
+
+  const paidShares = expensePaidShares(op).map((row) => ({
+    memberId: row.memberId,
+    amountMinor: convertMinor(row.amountMinor, op.currency, base, rubPerUnit),
+  }));
+  const paidSum = splitsSum(paidShares);
+  const paidDrift = total - paidSum;
+  if (paidDrift && paidShares.length) paidShares[0].amountMinor += paidDrift;
+
+  const covers = expenseCoverShares(op).map((row) => ({
+    memberId: row.memberId,
+    amountMinor: convertMinor(row.amountMinor, op.currency, base, rubPerUnit),
+  }));
+  const coverSum = splitsSum(covers);
+  return { total, splitBase, paidShares, covers, coverSum };
+}
+
+/** Разложить сумму по весам (остаток — крупнейшим долям). */
+export function splitByWeights(totalMinor, weights) {
+  const total = Math.round(Number(totalMinor) || 0);
+  const items = (weights || []).filter((row) => row && row.id && row.amount > 0);
+  const weight = items.reduce((s, row) => s + row.amount, 0);
+  if (!total || !weight) return [];
+  const parts = items.map((row) => {
+    const exact = (total * row.amount) / weight;
+    const amount = Math.floor(exact);
+    return { id: row.id, amount, frac: exact - amount };
+  });
+  let remain = total - parts.reduce((s, row) => s + row.amount, 0);
+  parts.sort((a, b) => b.frac - a.frac || String(a.id).localeCompare(String(b.id)));
+  for (let i = 0; i < parts.length && remain > 0; i += 1) {
+    parts[i].amount += 1;
+    remain -= 1;
+  }
+  return parts.filter((row) => row.amount > 0).map(({ id, amount }) => ({ id, amount }));
+}
+
+/**
+ * Неоплаченная доля → тем, кто внёс больше своей доли, пропорционально излишку.
+ * Себе не должны. § личные счета / кто заплатил.
+ */
+export function assignDebtsToPayers(owed, paidRows, consumedRows) {
+  const paid = {};
+  const consumed = {};
+  for (const row of paidRows || []) add(paid, row.memberId, Math.round(Number(row.amountMinor) || 0));
+  for (const row of consumedRows || []) add(consumed, row.memberId, Math.round(Number(row.amountMinor) || 0));
+  const ids = new Set([...Object.keys(paid), ...Object.keys(consumed)]);
+  const creditors = [];
+  const debtors = [];
+  for (const id of ids) {
+    const delta = (paid[id] || 0) - (consumed[id] || 0);
+    if (delta > 0) creditors.push({ id, amount: delta });
+    else if (delta < 0) debtors.push({ id, amount: -delta });
+  }
+  const surplus = creditors.reduce((s, row) => s + row.amount, 0);
+  if (!surplus || !debtors.length) return;
+  for (const debtor of debtors) {
+    for (const part of splitByWeights(debtor.amount, creditors)) {
+      if (part.id === debtor.id) continue;
+      addOwed(owed, debtor.id, part.id, part.amount);
+    }
+  }
+}
+
+/** Парные долги по операциям: личный расход — кто заплатил; заём — пара; касса — без личного долга. */
+export function computeDirectedTransfers(trip, rubPerUnit, baseCurrency) {
+  const base = baseCurrency || trip.baseCurrency || 'RUB';
+  const owed = new Map();
+  for (const op of trip.operations || []) {
+    if (op.type === OP.EXPENSE) {
+      const { splitBase, paidShares, covers, coverSum } = expenseSharesInBase(op, base, rubPerUnit);
+      if (op.account === ACCOUNT.PERSONAL) {
+        assignDebtsToPayers(owed, paidShares, splitBase);
+      } else if (coverSum > 0) {
+        assignDebtsToPayers(owed, covers, scaleSplits(splitBase, coverSum));
+      }
+    } else if (op.type === OP.LOAN) {
+      addOwed(owed, op.toId, op.fromId, opAmountIn(op, base, rubPerUnit));
+    } else if (op.type === OP.SETTLEMENT) {
+      const amount = opAmountIn(op, base, rubPerUnit);
+      const leftover = takeOwed(owed, op.fromId, op.toId, amount);
+      if (leftover) addOwed(owed, op.toId, op.fromId, leftover);
+    }
+  }
+  return owedToPairs(owed);
+}
+
 export function computePot(trip, rubPerUnit, baseCurrency) {
   const base = baseCurrency || trip.baseCurrency || 'RUB';
   const members = memberIdsOf(trip);
@@ -286,27 +383,10 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
 
   for (const op of trip.operations || []) {
     if (op.type === OP.EXPENSE) {
-      const total = opAmountIn(op, base, rubPerUnit);
-      const splits = op.splits || [];
-      const splitBase = splits.map((row) => ({
-        memberId: row.memberId,
-        amountMinor: splitAmountIn(row, op, base, rubPerUnit),
-      }));
-      const consumedSum = splitsSum(splitBase);
-      const drift = total - consumedSum;
-      if (drift && splitBase.length) {
-        splitBase[0].amountMinor += drift;
-      }
+      const { total, splitBase, paidShares, covers, coverSum } = expenseSharesInBase(op, base, rubPerUnit);
       for (const row of splitBase) add(consumedAll, row.memberId, row.amountMinor);
 
       if (op.account === ACCOUNT.PERSONAL) {
-        const paidShares = expensePaidShares(op).map((row) => ({
-          memberId: row.memberId,
-          amountMinor: convertMinor(row.amountMinor, op.currency, base, rubPerUnit),
-        }));
-        const paidSum = splitsSum(paidShares);
-        const paidDrift = total - paidSum;
-        if (paidDrift && paidShares.length) paidShares[0].amountMinor += paidDrift;
         for (const row of paidShares) {
           add(paidPersonal, row.memberId, row.amountMinor);
           add(paidOut, row.memberId, row.amountMinor);
@@ -314,11 +394,6 @@ export function computeBalances(trip, rubPerUnit, baseCurrency) {
         }
         for (const row of splitBase) add(balances, row.memberId, -row.amountMinor);
       } else {
-        const covers = expenseCoverShares(op).map((row) => ({
-          memberId: row.memberId,
-          amountMinor: convertMinor(row.amountMinor, op.currency, base, rubPerUnit),
-        }));
-        const coverSum = splitsSum(covers);
         const fromPot = Math.max(0, total - coverSum);
         potSpent += fromPot;
         const potSplits = fromPot === total ? splitBase : scaleSplits(splitBase, fromPot);
@@ -439,8 +514,8 @@ export function computeTrip(trip, rubPerUnit, displayCurrency) {
   const view = viewRatesForTrip(trip, cb);
   const pot = computePot(trip, cb, base);
   const expenses = computeExpenses(trip, view, display);
-  const { balances, paidPersonal, paidOut, consumedAll, expenseBalances, loanPairs } = computeBalances(trip, view, base);
-  const transfers = mergeDirected([...(loanPairs || []), ...minTransfers(expenseBalances || {})]).map((row) => ({
+  const { balances, paidPersonal, paidOut, consumedAll } = computeBalances(trip, view, base);
+  const transfers = computeDirectedTransfers(trip, view, base).map((row) => ({
     ...row,
     amountDisplay: convertMinor(row.amountMinor, base, display, view),
   }));

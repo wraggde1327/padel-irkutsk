@@ -154,6 +154,7 @@ function demoStore() {
       screen: 'trip',
       activeId: 'trip1',
       tab: 'home',
+      exportCopy: null,
       toast: '',
       sheet: null,
       historyOpenId: 'op3',
@@ -168,6 +169,132 @@ function demoStore() {
       membersOpen: false,
     },
   };
+}
+
+function shanghaiRates() {
+  return {
+    perRub: { RUB: 1, CNY: 12.6, THB: 2.6, USD: 78.5, EUR: 85 },
+    fetchedAt: '2026-12-13T00:00:00Z',
+    source: 'manual',
+    manual: true,
+  };
+}
+
+function shanghaiTrip(members, operations) {
+  return {
+    id: 'trip1',
+    name: 'Шанхай 13-18',
+    startDate: '2026-12-13',
+    endDate: '2026-12-18',
+    baseCurrency: 'RUB',
+    localCurrency: 'CNY',
+    fxSpreadPercent: 0,
+    cycleExtraCodes: [],
+    meId: 'm1',
+    members,
+    links: [],
+    nextMemberNum: members.length + 1,
+    nextOpNum: operations.length + 1,
+    nextLinkNum: 1,
+    createdAt: '2026-12-13T08:00:00Z',
+    updatedAt: '2026-12-13T12:00:00Z',
+    rates: shanghaiRates(),
+    operations,
+  };
+}
+
+function shanghaiUi() {
+  return {
+    screen: 'trip',
+    activeId: 'trip1',
+    tab: 'accounts',
+    toast: '',
+    sheet: null,
+    historyOpenId: null,
+    expensesOpen: true,
+    confirmDeleteId: null,
+    importAsk: null,
+    exportCopy: null,
+    backupOpen: false,
+    ratesOpen: false,
+    createDraft: null,
+    ratesStatus: '',
+    displayCurrency: 'CNY',
+    membersOpen: false,
+  };
+}
+
+function shanghaiCleanStore() {
+  const members = [
+    { id: 'm1', name: 'Никита' },
+    { id: 'm2', name: 'Алена' },
+  ];
+  const operations = [
+    {
+      id: 'op1',
+      type: 'expense',
+      amountMinor: 9000,
+      currency: 'CNY',
+      account: 'personal',
+      category: 'food',
+      description: 'Ужин',
+      paidShares: [
+        { memberId: 'm1', amountMinor: 9000 },
+        { memberId: 'm2', amountMinor: 0 },
+      ],
+      splits: [
+        { memberId: 'm1', amountMinor: 4500 },
+        { memberId: 'm2', amountMinor: 4500 },
+      ],
+      createdAt: '2026-12-13T12:00:00Z',
+    },
+  ];
+  return { version: 1, nextTripNum: 2, trips: [shanghaiTrip(members, operations)], ui: shanghaiUi() };
+}
+
+function shanghaiIrinaStore() {
+  const members = [
+    { id: 'm1', name: 'Никита' },
+    { id: 'm2', name: 'Алена' },
+    { id: 'm3', name: 'Саня' },
+    { id: 'm4', name: 'Ирина' },
+  ];
+  const operations = [
+    {
+      id: 'op1',
+      type: 'expense',
+      amountMinor: 8000,
+      currency: 'CNY',
+      account: 'personal',
+      category: 'food',
+      description: 'Такси',
+      payerId: 'm4',
+      splits: [
+        { memberId: 'm1', amountMinor: 4000 },
+        { memberId: 'm3', amountMinor: 4000 },
+      ],
+      createdAt: '2026-12-13T10:00:00Z',
+    },
+    {
+      id: 'op2',
+      type: 'expense',
+      amountMinor: 9000,
+      currency: 'CNY',
+      account: 'personal',
+      category: 'food',
+      description: 'Ужин',
+      paidShares: [
+        { memberId: 'm1', amountMinor: 9000 },
+        { memberId: 'm2', amountMinor: 0 },
+      ],
+      splits: [
+        { memberId: 'm1', amountMinor: 4500 },
+        { memberId: 'm2', amountMinor: 4500 },
+      ],
+      createdAt: '2026-12-13T12:00:00Z',
+    },
+  ];
+  return { version: 1, nextTripNum: 2, trips: [shanghaiTrip(members, operations)], ui: shanghaiUi() };
 }
 
 async function importPlaywright() {
@@ -968,6 +1095,20 @@ async function main() {
     } finally {
       await iphone.close();
     }
+
+    await page.evaluate((store) => window.splitMoneyTravel.setState(store), shanghaiCleanStore());
+    await page.waitForSelector('[data-testid="who-owes"]');
+    const cleanOwes = await page.locator('[data-testid="who-owes"]').innerText();
+    assert.match(cleanOwes, /Алена\s*→\s*Никита/);
+    assert.equal(await page.locator('[data-testid="who-owes"] .debt-names').count(), 1);
+    await shot(page, 'mobile-390-accounts-owes-clean.png');
+
+    await page.evaluate((store) => window.splitMoneyTravel.setState(store), shanghaiIrinaStore());
+    await page.waitForSelector('[data-testid="who-owes"]');
+    const irinaOwes = await page.locator('[data-testid="who-owes"]').innerText();
+    assert.match(irinaOwes, /Алена\s*→\s*Никита/);
+    assert.equal(/Алена\s*→\s*Ирина/.test(irinaOwes), false);
+    await shot(page, 'mobile-390-accounts-owes-irina.png');
 
     console.log('e2e ok');
     console.log('screenshots', screenshotDir);
