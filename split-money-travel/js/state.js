@@ -122,6 +122,11 @@ export function normalizeOp(raw, fallbackId) {
     contributorIds: Array.isArray(raw?.contributorIds) ? raw.contributorIds.filter((id) => typeof id === 'string') : [],
     fromId: typeof raw?.fromId === 'string' ? raw.fromId : null,
     toId: typeof raw?.toId === 'string' ? raw.toId : null,
+    fixedBaseMinor: (() => {
+      if (raw?.fixedBaseMinor == null || raw.fixedBaseMinor === '') return null;
+      const n = Math.round(Number(raw.fixedBaseMinor));
+      return Number.isFinite(n) ? n : null;
+    })(),
   };
 }
 

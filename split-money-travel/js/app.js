@@ -17,7 +17,7 @@ import {
   updateOperation,
 } from './state.js';
 import { buildExportPayload, exportBackup, exportFileName, parseImportJson } from './backup.js';
-import { ACCOUNT, computeTrip, expensePayerIds, OP } from './calc.js';
+import { ACCOUNT, computeTrip, expensePayerIds, lockSettlementBaseMinor, OP } from './calc.js';
 import {
   amountInputText,
   convertMinor,
@@ -33,6 +33,7 @@ import {
   splitsForMembers,
   splitsSum,
   tripSpreadPercent,
+  viewRatesForTrip,
   whoMemberCount,
 } from './money.js';
 import { loadRates } from './currency.js';
@@ -549,9 +550,14 @@ function updateLiveHints() {
   if (amountEl && settleHint && sheet.type === 'settle') {
     const parsed = parseAmountInput(amountEl.value) || 0;
     const display = sheet.displayCurrency || t0.localCurrency;
-    const inDisplay = convertMinor(parsed, sheet.currency, display, t0.rates.perRub);
+    const view = viewRatesForTrip(t0, t0.rates.perRub);
+    const inDisplay = convertMinor(parsed, sheet.currency, display, view);
     const remain = (sheet.remainingMinor || 0) - inDisplay;
     settleHint.textContent = `= ${formatMoney(inDisplay, display)} · останется ${formatMoney(remain, display)}`;
+  }
+  const lockHint = document.getElementById('rate-lock-amount');
+  if (lockHint && sheet.type === 'settle' && sheet.rateLocked) {
+    lockHint.textContent = t('lockRateFixed', { amount: formatMoney(previewSettleLock(sheet, t0), t0.baseCurrency) });
   }
 }
 
@@ -933,6 +939,22 @@ function saveLoan() {
   toast(ru.toastSaved);
 }
 
+function previewSettleLock(sheet, trip) {
+  if (!sheet?.rateLocked) return 0;
+  const unchanged =
+    !sheet.lockResnap &&
+    sheet.fixedBaseMinor != null &&
+    sheet.amountMinor === sheet.lockSourceAmount &&
+    sheet.currency === sheet.lockSourceCurrency;
+  if (unchanged) return Math.round(Number(sheet.fixedBaseMinor));
+  return lockSettlementBaseMinor(sheet.amountMinor || 0, sheet.currency, trip, trip.rates?.perRub);
+}
+
+function resolveSettleFixedBase(sheet, trip) {
+  if (!sheet.rateLocked) return null;
+  return previewSettleLock(sheet, trip);
+}
+
 function openSettle(fromId, toId) {
   const t0 = trip();
   if (!t0) return;
@@ -950,6 +972,11 @@ function openSettle(fromId, toId) {
     amountText: amountInputText(row.amountDisplay),
     amountMinor: row.amountDisplay,
     currency: display,
+    rateLocked: false,
+    fixedBaseMinor: null,
+    lockSourceAmount: row.amountDisplay,
+    lockSourceCurrency: display,
+    lockResnap: true,
     error: '',
   };
   paint();
@@ -972,6 +999,7 @@ function saveSettle() {
     fromId: sheet.fromId,
     toId: sheet.toId,
     description: `${t0.members.find((m) => m.id === sheet.fromId)?.name || ''} → ${t0.members.find((m) => m.id === sheet.toId)?.name || ''}`,
+    fixedBaseMinor: resolveSettleFixedBase(sheet, t0),
   };
   if (sheet.editingId) updateOperation(t0, sheet.editingId, payload);
   else addOperation(t0, payload);
@@ -995,6 +1023,11 @@ function openOp(op) {
       remainingMinor: op.amountMinor,
       remainingBase: op.amountMinor,
       displayCurrency: op.currency,
+      rateLocked: op.fixedBaseMinor != null,
+      fixedBaseMinor: op.fixedBaseMinor ?? null,
+      lockSourceAmount: op.amountMinor,
+      lockSourceCurrency: op.currency,
+      lockResnap: false,
       error: '',
     };
     paint();
@@ -1367,6 +1400,15 @@ function onClick(event) {
   }
   if (action === 'loan-save') {
     saveLoan();
+    return;
+  }
+  if (action === 'toggle-rate-lock') {
+    const sheet = store.ui.sheet;
+    if (!sheet || sheet.type !== 'settle') return;
+    sheetAmountFromDom();
+    sheet.rateLocked = !sheet.rateLocked;
+    if (sheet.rateLocked) sheet.lockResnap = true;
+    paint();
     return;
   }
   if (action === 'settle-save') {

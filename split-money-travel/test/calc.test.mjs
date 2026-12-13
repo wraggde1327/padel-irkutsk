@@ -1,7 +1,25 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { ACCOUNT, assignDebtsToPayers, computeBalances, computeExpenses, computePot, computeTrip, minTransfers, OP, previewExpense, spendForViewer } from '../js/calc.js';
-import { convertMinor } from '../js/money.js';
+import { fileURLToPath } from 'node:url';
+import {
+  ACCOUNT,
+  assignDebtsToPayers,
+  computeBalances,
+  computeExpenses,
+  computePot,
+  computeTrip,
+  hasFixedSettlementBase,
+  lockSettlementBaseMinor,
+  minTransfers,
+  OP,
+  previewExpense,
+  settlementAmountIn,
+  spendForViewer,
+} from '../js/calc.js';
+import { convertMinor, viewRatesForTrip } from '../js/money.js';
+import { normalizeTrip } from '../js/state.js';
 
 const rates = { RUB: 1, THB: 2.6, USD: 80 };
 
@@ -990,4 +1008,131 @@ test('недостача кассы: долг доплатившему, не ж�
     summary.transfers.some((row) => row.fromId === 'a' && row.toId === 'i'),
     false,
   );
+});
+
+test('зафиксированный возврат в CNY не плывёт с курсом, расход — плывёт', () => {
+  const baseTrip = {
+    baseCurrency: 'RUB',
+    localCurrency: 'CNY',
+    fxSpreadPercent: 3,
+    members: [
+      { id: 'n', name: 'Никита' },
+      { id: 'a', name: 'Алена' },
+    ],
+    rates: { perRub: { RUB: 1, CNY: 10 } },
+  };
+  const locked = lockSettlementBaseMinor(10000, 'CNY', baseTrip, baseTrip.rates.perRub);
+  assert.equal(locked, convertMinor(10000, 'CNY', 'RUB', viewRatesForTrip(baseTrip, baseTrip.rates.perRub)));
+  assert.equal(locked, 103000);
+  const ops = [
+    exp({
+      amount: 103000,
+      currency: 'RUB',
+      account: ACCOUNT.PERSONAL,
+      payerId: 'n',
+      splits: [{ memberId: 'a', amountMinor: 103000 }],
+    }),
+    {
+      type: OP.SETTLEMENT,
+      amountMinor: 10000,
+      currency: 'CNY',
+      fromId: 'a',
+      toId: 'n',
+      fixedBaseMinor: locked,
+    },
+    exp({
+      amount: 10000,
+      currency: 'CNY',
+      account: ACCOUNT.PERSONAL,
+      payerId: 'n',
+      splits: [{ memberId: 'a', amountMinor: 10000 }],
+    }),
+  ];
+  const settleOnly = ops.slice(0, 2);
+  const closedAtLock = computeTrip({ ...baseTrip, operations: settleOnly }, baseTrip.rates.perRub, 'RUB');
+  assert.equal(closedAtLock.balances.a, 0);
+  assert.equal(closedAtLock.balances.n, 0);
+  assert.equal(closedAtLock.transfers.length, 0);
+
+  const later = {
+    ...baseTrip,
+    fxSpreadPercent: 0,
+    rates: { perRub: { RUB: 1, CNY: 20 } },
+    operations: ops,
+  };
+  const stillClosed = computeTrip({ ...later, operations: settleOnly }, later.rates.perRub, 'RUB');
+  assert.equal(stillClosed.balances.a, 0);
+  assert.equal(stillClosed.transfers.length, 0);
+  assert.equal(settlementAmountIn(ops[1], 'RUB', viewRatesForTrip(later, later.rates.perRub)), locked);
+
+  const after = computeTrip(later, later.rates.perRub, 'RUB');
+  const liveExpense = convertMinor(10000, 'CNY', 'RUB', viewRatesForTrip(later, later.rates.perRub));
+  assert.equal(liveExpense, 200000);
+  assert.notEqual(liveExpense, locked);
+  assert.equal(after.balances.a, -liveExpense);
+  assert.equal(after.balances.n, liveExpense);
+  const aToN = after.transfers.find((row) => row.fromId === 'a' && row.toId === 'n');
+  assert.ok(aToN);
+  assert.equal(aToN.amountMinor, liveExpense);
+});
+
+test('возврат без фиксации считает живой курс', () => {
+  const t = {
+    baseCurrency: 'RUB',
+    localCurrency: 'CNY',
+    fxSpreadPercent: 0,
+    members: [
+      { id: 'n', name: 'Никита' },
+      { id: 'a', name: 'Алена' },
+    ],
+    rates: { perRub: { RUB: 1, CNY: 10 } },
+    operations: [
+      exp({
+        amount: 200000,
+        currency: 'RUB',
+        account: ACCOUNT.PERSONAL,
+        payerId: 'n',
+        splits: [{ memberId: 'a', amountMinor: 200000 }],
+      }),
+      { type: OP.SETTLEMENT, amountMinor: 10000, currency: 'CNY', fromId: 'a', toId: 'n' },
+    ],
+  };
+  assert.equal(hasFixedSettlementBase(t.operations[1]), false);
+  const first = computeTrip(t, t.rates.perRub, 'RUB');
+  assert.equal(first.balances.a, -100000);
+  t.rates.perRub.CNY = 20;
+  const second = computeTrip(t, t.rates.perRub, 'RUB');
+  assert.equal(second.balances.a, 0);
+});
+
+test('Шанхай op1–op9: зафиксированные 1000 元 закрывают 11800 и 12850 ₽', () => {
+  const raw = JSON.parse(
+    readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures/shanghai-13-18-op1-op9.json'), 'utf8'),
+  );
+  const t = normalizeTrip(raw.trips[0]);
+  t.fxSpreadPercent = 2;
+  t.rates.perRub.CNY = 12.3578;
+  const sanya = t.operations.find((op) => op.id === 'op6');
+  const irina = t.operations.find((op) => op.id === 'op7');
+  sanya.fixedBaseMinor = 1_285_000;
+  irina.fixedBaseMinor = 1_180_000;
+  const view = viewRatesForTrip(t, t.rates.perRub);
+  const { balances } = computeBalances(t, view, 'RUB');
+  assert.equal(balances.m3, 0);
+  assert.equal(balances.m4, 0);
+  const summary = computeTrip(t, t.rates.perRub, 'CNY');
+  assert.equal(summary.balances.m3, 0);
+  assert.equal(summary.balances.m4, 0);
+  assert.notEqual(summary.balances.m2, 0);
+  const only = summary.transfers.filter((row) => row.amountMinor > 0);
+  assert.equal(only.length, 1);
+  assert.equal(only[0].fromId, 'm2');
+  assert.equal(only[0].toId, 'm1');
+  assert.equal(only[0].amountDisplay, 4500);
+  const unlocked = normalizeTrip(raw.trips[0]);
+  unlocked.fxSpreadPercent = 2;
+  unlocked.rates.perRub.CNY = 12.3578;
+  const live = computeTrip(unlocked, unlocked.rates.perRub, 'CNY');
+  assert.notEqual(live.balances.m3, 0);
+  assert.notEqual(live.balances.m4, 0);
 });

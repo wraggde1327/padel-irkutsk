@@ -1477,6 +1477,30 @@ html.is-keyboard .picker-sheet {
 .picker-sheet:has(.ccy-menu.is-open) {
   overflow: visible;
 }
+.lock-rate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+.lock-rate .grow {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+.lock-rate .muted.small { margin: 0; }
+.lock-rate.is-on { color: var(--ok); }
+.picker-sheet:has([data-testid="settle-sheet"]) {
+  padding-bottom: calc(20px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
 
 .top-title { flex: 1; min-width: 0; }
 .top-title h1 {
