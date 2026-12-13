@@ -16,7 +16,7 @@ import {
   touchTrip,
   updateOperation,
 } from './state.js';
-import { buildExportPayload, downloadJson, exportFileName, parseImportJson } from './backup.js';
+import { buildExportPayload, exportBackup, exportFileName, parseImportJson } from './backup.js';
 import { ACCOUNT, computeTrip, expensePayerIds, OP } from './calc.js';
 import {
   amountInputText,
@@ -47,7 +47,6 @@ import {
 } from './viewport.js';
 
 const root = document.getElementById('app');
-const fileInput = document.getElementById('import-file');
 const CCY_HOLD_MS = 420;
 let store = loadState();
 let lastRouteKey = '';
@@ -356,7 +355,44 @@ function closeOverlays() {
   store.ui.backupOpen = false;
   store.ui.ratesOpen = false;
   store.ui.importAsk = null;
+  store.ui.exportCopy = null;
   store.ui.membersOpen = false;
+}
+
+async function runExport(filename, payload) {
+  const result = await exportBackup(filename, payload);
+  if (result.method === 'copy') {
+    store.ui.exportCopy = { filename: result.filename, json: result.json };
+    store.ui.backupOpen = true;
+    toast(ru.exportSaveFailed);
+    return;
+  }
+}
+
+async function copyExportText() {
+  const text = store.ui.exportCopy?.json || '';
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      toast(ru.exportCopied);
+      return;
+    }
+  } catch {
+    /* запасной путь через textarea */
+  }
+  const area = document.querySelector('[data-testid="export-json-text"]');
+  if (!area || typeof area.select !== 'function') {
+    toast(ru.exportSaveFailed);
+    return;
+  }
+  area.focus();
+  area.select();
+  try {
+    const ok = document.execCommand('copy');
+    toast(ok ? ru.exportCopied : ru.exportSaveFailed);
+  } catch {
+    toast(ru.exportSaveFailed);
+  }
 }
 
 function openMembersSheet() {
@@ -1009,8 +1045,10 @@ function onClick(event) {
     return;
   }
   if (action === 'backdrop') {
-    if (event.target === btn) closeOverlays();
-    paint();
+    if (event.target === btn) {
+      closeOverlays();
+      paint();
+    }
     return;
   }
   if (action === 'go-home') {
@@ -1158,7 +1196,18 @@ function onClick(event) {
   if (action === 'close-backup') {
     store.ui.backupOpen = false;
     store.ui.importAsk = null;
+    store.ui.exportCopy = null;
     paint();
+    return;
+  }
+  if (action === 'close-export-copy') {
+    store.ui.exportCopy = null;
+    store.ui.backupOpen = true;
+    paint();
+    return;
+  }
+  if (action === 'copy-export') {
+    void copyExportText();
     return;
   }
   if (action === 'open-rates') {
@@ -1457,11 +1506,8 @@ function onClick(event) {
   }
   if (action === 'export') {
     const payload = buildExportPayload(store.trips);
-    downloadJson(exportFileName(trip()?.name || 'poezdki'), payload);
-    return;
-  }
-  if (action === 'import') {
-    fileInput?.click();
+    const filename = exportFileName(trip()?.name || 'poezdki');
+    void runExport(filename, payload);
     return;
   }
   if (action === 'import-mode') {
@@ -1612,6 +1658,10 @@ function onInput(event) {
 
 function onChange(event) {
   const el = event.target;
+  if (el.id === 'import-file') {
+    void onImportFile(event);
+    return;
+  }
   if (el.id === 'draft-base' || el.id === 'draft-local') readDraftFromDom();
 }
 
@@ -1694,7 +1744,6 @@ root?.addEventListener('submit', onSubmit);
 root?.addEventListener('focusin', (event) => {
   if (event.target.matches?.('input, textarea, select')) scheduleRevealFocusedField();
 });
-fileInput?.addEventListener('change', onImportFile);
 window.addEventListener('resize', onViewportChange);
 window.visualViewport?.addEventListener('resize', onViewportChange);
 window.visualViewport?.addEventListener('scroll', onViewportChange);

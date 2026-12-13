@@ -235,6 +235,67 @@ async function waitSheetSettled(page) {
   });
 }
 
+const SAMPLE_IMPORT = JSON.stringify({
+  app: 'split-money-travel',
+  version: 1,
+  trips: [{ name: 'Импорт Тест', members: [{ id: 'm1', name: 'Аня' }], operations: [] }],
+});
+
+async function runBackupChecks(page, { expectCopy, prefix }) {
+  if (!(await page.locator('[data-action="open-backup"]').count())) {
+    if (await page.locator('[data-tab="results"]').count()) await tap(page, '[data-tab="results"]');
+    else if (await page.locator('[data-action="go-home"]').count()) await tap(page, '[data-action="go-home"]');
+  }
+  await tap(page, '[data-action="open-backup"]');
+  await waitSheetSettled(page);
+  await page.waitForSelector('[data-testid="backup-sheet"]');
+  assert.equal(await page.locator('#import-file').getAttribute('hidden'), null);
+  const fileCss = await page.locator('#import-file').evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { display: cs.display, opacity: cs.opacity };
+  });
+  assert.notEqual(fileCss.display, 'none');
+  const accept = (await page.locator('#import-file').getAttribute('accept')) || '';
+  assert.match(accept, /text\/plain|\*\/\*/);
+  assert.equal(await page.locator('[data-testid="import-json"]').count(), 1);
+  assert.equal(await page.locator('label[for="import-file"]').count(), 1);
+  await page.waitForSelector('.toast', { state: 'detached', timeout: 4000 }).catch(() => {});
+  await shot(page, `${prefix}-backup-sheet.png`);
+
+  const downloadWait = page.waitForEvent('download', { timeout: 2500 }).catch(() => null);
+  await tap(page, '[data-testid="export-json"]');
+  if (expectCopy) {
+    await page.waitForSelector('[data-testid="export-json-text"]');
+    const jsonText = await page.locator('[data-testid="export-json-text"]').inputValue();
+    assert.match(jsonText, /split-money-travel/);
+    await shot(page, `${prefix}-export-copy.png`);
+    await tap(page, '[data-action="close-export-copy"]');
+    await page.waitForSelector('[data-testid="export-json"]');
+  } else {
+    await downloadWait;
+    assert.equal(await page.locator('[data-testid="picker-sheet"]').count(), 1);
+    assert.equal(await page.locator('[data-testid="export-json-text"]').count(), 0);
+  }
+
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    tap(page, '[data-testid="import-json"]'),
+  ]);
+  await chooser.setFiles({ name: 'trips.txt', mimeType: 'text/plain', buffer: Buffer.from(SAMPLE_IMPORT) });
+  await page.waitForSelector('[data-testid="import-ask"]');
+  assert.match(await page.locator('[data-testid="import-ask"]').innerText(), /Добавить к текущим/);
+  await shot(page, `${prefix}-backup-import-ask.png`);
+
+  const [badChooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    tap(page, '[data-testid="import-json"]'),
+  ]);
+  await badChooser.setFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('not-json') });
+  await page.waitForFunction(() => /не JSON/i.test(document.querySelector('.toast')?.textContent || ''));
+  await tap(page, '[data-action="close-backup"]');
+  await page.waitForSelector('[data-testid="backup-sheet"]', { state: 'detached' });
+}
+
 async function setFakeKeyboard(page, height) {
   await page.evaluate((h) => {
     const orig = window.visualViewport;
@@ -340,7 +401,7 @@ async function makePageScrollable(page) {
 async function main() {
   mkdirSync(screenshotDir, { recursive: true });
   mkdirSync(artifactsDir, { recursive: true });
-  const { chromium } = await importPlaywright();
+  const { chromium, devices } = await importPlaywright();
   const { server, url } = await startServer();
   const browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({
@@ -884,6 +945,29 @@ async function main() {
 
     const state = await page.evaluate((key) => JSON.parse(localStorage.getItem(key)), STORAGE_KEY);
     assert.ok(state.trips[0].operations.some((op) => op.type === 'settlement'));
+
+    await runBackupChecks(page, { expectCopy: false, prefix: 'mobile-390' });
+
+    const iphoneProfile = devices['iPhone 13'] || {
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 3,
+      isMobile: true,
+      hasTouch: true,
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1',
+    };
+    const iphone = await browser.newPage({ ...iphoneProfile, locale: 'ru-RU' });
+    iphone.setDefaultTimeout(15000);
+    try {
+      await iphone.route(/open\.er-api|cbr-xml-daily|frankfurter/, (route) => route.abort());
+      await iphone.goto(url, { waitUntil: 'networkidle' });
+      await iphone.waitForSelector('#app');
+      await iphone.evaluate((store) => window.splitMoneyTravel.setState(store), demoStore());
+      await iphone.waitForSelector('[data-testid="pot-card"]');
+      await runBackupChecks(iphone, { expectCopy: true, prefix: 'iphone-13' });
+    } finally {
+      await iphone.close();
+    }
 
     console.log('e2e ok');
     console.log('screenshots', screenshotDir);

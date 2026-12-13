@@ -35,6 +35,51 @@ export function buildExportPayload(trips, now = new Date()) {
   };
 }
 
+export function stringifyExport(data) {
+  return typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+}
+
+/** Синхронно: жест пользователя не теряется до navigator.share. */
+export function buildExportFile(filename, data) {
+  const json = stringifyExport(data);
+  const type = 'application/json';
+  if (typeof File === 'function') {
+    return new File([json], filename, { type });
+  }
+  const blob = new Blob([json], { type });
+  blob.name = filename;
+  return blob;
+}
+
+export function isIosUserAgent(nav = globalThis.navigator) {
+  const ua = nav?.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) || (nav?.platform === 'MacIntel' && Number(nav?.maxTouchPoints) > 1);
+}
+
+export function isStandaloneDisplay(win = globalThis) {
+  try {
+    return Boolean(win.navigator?.standalone) ||
+      Boolean(win.matchMedia?.('(display-mode: standalone)')?.matches) ||
+      Boolean(win.matchMedia?.('(display-mode: fullscreen)')?.matches);
+  } catch {
+    return false;
+  }
+}
+
+export function canShareFiles(nav, file) {
+  if (!nav || typeof nav.canShare !== 'function' || typeof nav.share !== 'function' || !file) return false;
+  try {
+    return Boolean(nav.canShare({ files: [file] }));
+  } catch {
+    return false;
+  }
+}
+
+export function isShareAbort(err) {
+  if (!err) return false;
+  return err.name === 'AbortError';
+}
+
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -76,34 +121,51 @@ export function parseImportJson(text) {
   return trips;
 }
 
-function isIos() {
-  const ua = globalThis.navigator?.userAgent || '';
-  return /iPad|iPhone|iPod/.test(ua) || (globalThis.navigator?.platform === 'MacIntel' && globalThis.navigator?.maxTouchPoints > 1);
-}
-
-export function downloadJson(filename, data) {
-  const json = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+export function triggerAnchorDownload(doc, filename, json) {
+  if (!doc?.createElement) return false;
   const blob = new Blob([json], { type: 'application/json' });
-  const a = document.createElement('a');
+  const a = doc.createElement('a');
   a.download = filename;
   a.rel = 'noopener';
   a.style.display = 'none';
-  document.body.appendChild(a);
-  if (isIos()) {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      a.href = String(reader.result || '');
-      a.click();
-      a.remove();
-    };
-    reader.readAsDataURL(blob);
-    return;
-  }
   const url = URL.createObjectURL(blob);
   a.href = url;
+  doc.body?.appendChild(a);
   a.click();
-  window.setTimeout(() => {
-    a.remove();
+  globalThis.setTimeout?.(() => {
+    a.remove?.();
     URL.revokeObjectURL(url);
   }, 1500);
+  return true;
+}
+
+/**
+ * Экспорт из жеста пользователя.
+ * iOS / standalone: Web Share с файлом; если нельзя — копия текста, не только a[download].
+ * AbortError (закрыли «Поделиться») — не ошибка.
+ */
+export async function exportBackup(filename, data, env = {}) {
+  const nav = env.navigator ?? globalThis.navigator;
+  const doc = env.document ?? globalThis.document;
+  const json = stringifyExport(data);
+  const file = buildExportFile(filename, json);
+
+  if (canShareFiles(nav, file)) {
+    try {
+      const shared = nav.share({ files: [file], title: filename });
+      await shared;
+      return { method: 'share', filename, json };
+    } catch (err) {
+      if (isShareAbort(err)) return { method: 'share-cancel', filename, json };
+    }
+  }
+
+  const ios = env.isIos ?? isIosUserAgent(nav);
+  const standalone = env.standalone ?? isStandaloneDisplay(env.window ?? globalThis);
+  if (!ios && !standalone) {
+    triggerAnchorDownload(doc, filename, json);
+    return { method: 'download', filename, json };
+  }
+
+  return { method: 'copy', filename, json };
 }

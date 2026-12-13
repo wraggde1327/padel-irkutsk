@@ -1274,23 +1274,40 @@ function simpleOpSheet(trip, sheet, ccyMenu) {
 
 function backupSheet(store) {
   const ask = store.ui.importAsk;
+  const copy = store.ui.exportCopy;
+  if (copy) {
+    return `
+    <div class="sheet-head" data-testid="backup-sheet">
+      <h2>${esc(ru.exportCopyTitle)}</h2>
+      <button class="icon-btn ghost" type="button" data-action="close-export-copy">${icon('close', 16)}</button>
+    </div>
+    <p class="muted" data-testid="export-copy-hint">${esc(ru.exportSaveFailed)} ${esc(ru.exportCopyHint)}</p>
+    <p class="muted">${esc(copy.filename || '')}</p>
+    <textarea class="export-json" data-testid="export-json-text" readonly>${esc(copy.json || '')}</textarea>
+    <button class="btn btn-primary" type="button" data-action="copy-export" data-testid="copy-export">${esc(ru.exportCopy)}</button>
+    <button class="btn btn-ghost" type="button" data-action="close-export-copy">${esc(ru.back)}</button>
+  `;
+  }
   return `
-    <div class="sheet-head">
+    <div class="sheet-head" data-testid="backup-sheet">
       <h2>${esc(ru.backupTitle)}</h2>
       <button class="icon-btn ghost" type="button" data-action="close-backup">${icon('close', 16)}</button>
     </div>
     <p class="muted">${esc(ru.backupHint)}</p>
     ${
       ask
-        ? `<div class="callout">
+        ? `<div class="callout" data-testid="import-ask">
       <p>${esc(ru.importAskTitle)}</p>
       <button class="btn btn-primary" type="button" data-action="import-mode" data-mode="add">${esc(ru.importAdd)}</button>
       <button class="btn btn-ghost" type="button" data-action="import-mode" data-mode="replace-all">${esc(ru.importReplace)}</button>
     </div>`
         : ''
     }
-    <button class="btn btn-primary" type="button" data-action="export">${esc(ru.exportJson)}</button>
-    <button class="btn btn-ghost" type="button" data-action="import">${esc(ru.importJson)}</button>
+    <button class="btn btn-primary" type="button" data-action="export" data-testid="export-json">${esc(ru.exportJson)}</button>
+    <label class="btn btn-ghost file-label" for="import-file" data-testid="import-json">
+      <input id="import-file" class="file-input-ios" type="file" accept="application/json,.json,text/plain,*/*" />
+      ${esc(ru.importJson)}
+    </label>
   `;
 }
 

@@ -28,6 +28,7 @@ export function emptyUi() {
     ccyMenu: null,
     confirmDeleteId: null,
     importAsk: null,
+    exportCopy: null,
     backupOpen: false,
     ratesOpen: false,
     createDraft: null,
@@ -191,6 +192,7 @@ export function migrate(raw) {
     ui.toast = '';
     ui.sheet = null;
     ui.importAsk = null;
+    ui.exportCopy = null;
     ui.backupOpen = false;
     ui.ratesOpen = false;
     ui.historyOpenId = null;
@@ -233,6 +235,7 @@ export function saveState(state, storage = globalThis.localStorage) {
   if (copy.ui) {
     copy.ui.toast = '';
     copy.ui.importAsk = null;
+    copy.ui.exportCopy = null;
     copy.ui.backupOpen = false;
     copy.ui.ratesOpen = false;
     copy.ui.sheet = null;
